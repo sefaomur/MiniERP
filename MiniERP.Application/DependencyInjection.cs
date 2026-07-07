@@ -1,0 +1,23 @@
+using FluentValidation;
+using Microsoft.Extensions.DependencyInjection;
+using MiniERP.Application.Services;
+using MiniERP.Application.Services.Interfaces;
+
+namespace MiniERP.Application;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddApplication(this IServiceCollection services)
+    {
+        // Servisimizi sisteme kaydediyoruz
+        services.AddScoped<IProductService, ProductService>();
+        services.AddScoped<IStockMovementService, StockMovementService>();
+        services.AddScoped<ICustomerService, CustomerService>();
+        services.AddScoped<IDashboardService, DashboardService>();
+
+        // Yazdığımız tüm FluentValidation kurallarını otomatik bulup sisteme ekler
+        services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
+
+        return services;
+    }
+}
