@@ -1,0 +1,30 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using MiniERP.Domain.Common;
+using MiniERP.Infrastructure.Persistence;
+using MiniERP.Infrastructure.Services;
+using MiniERP.Application.Common.Interfaces;
+using MiniERP.Infrastructure.Persistence.Repositories;
+
+
+namespace MiniERP.Infrastructure;
+
+public static class DependencyInjection
+{
+    public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    {
+        // 1. Veritabanı bağlantımızı (DbContext) kaydediyoruz
+        services.AddDbContext<ApplicationDbContext>(options =>
+            options.UseSqlServer(configuration.GetConnectionString("DefaultConnection")));
+
+        // 3. Kendi yazdığımız TenantProvider'ı sisteme tanıtıyoruz
+        // "Scoped" demek: Gelen her HTTP isteği (Request) için sadece 1 tane nesne üretilsin demektir.
+        services.AddScoped<ITenantProvider, HttpContextTenantProvider>();
+        services.AddScoped<IProductRepository, ProductRepository>();
+        services.AddScoped<IStockMovementRepository, StockMovementRepository>();
+        services.AddScoped<ICustomerRepository, CustomerRepository>();
+
+        return services;
+    }
+}
