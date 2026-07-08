@@ -1,61 +1,94 @@
-# MiniERP - Full-Stack Yönetim Sistemi
+# MiniERP - Multi-Tenant SaaS Yönetim Sistemi
 
-Bu proje, modern yazılım mimarileri kullanılarak sıfırdan geliştirilmiş kapsamlı bir Kurumsal Kaynak Planlama (ERP) simülasyonudur.
+MiniERP, modern web teknolojileri kullanılarak geliştirilmiş, çok kiracılı (Multi-Tenant) mimariye sahip kapsamlı bir kurumsal kaynak planlama (ERP) projesidir. Sistem; stok takibi, cari (müşteri) yönetimi ve depo hareketleri gibi temel ERP süreçlerini güvenli bir şekilde yönetmeyi sağlar.
 
 ## 🚀 Kullanılan Teknolojiler
 
-**Backend (.NET 10)**
-* Clean Architecture (Domain, Application, Infrastructure, API)
-* Entity Framework Core (Code-First) & SQL Server
-* Multi-Tenant (Çok Kiracılı) Veri Güvenliği
-* Database Transaction Yönetimi (İşlem Bütünlüğü)
-* FluentValidation ile Veri Doğrulama
+**Backend (API - Clean Architecture)**
+- .NET 10 (Web API)
+- Entity Framework Core (SQL Server / LocalDB)
+- JWT (JSON Web Token) Kimlik Doğrulama
+- BCrypt Şifreleme
+- Swagger / OpenAPI
 
-**Frontend (React & Vite)**
-* TypeScript
-* TanStack Query (React Query) ile State Management ve Caching
-* Tailwind CSS & Lucide Icons ile Modern UI Tasarımı
-* Recharts ile Veri Görselleştirme
-* Axios ile API İletişimi
-
-## 📦 Modüller
-* Dashboard: Kapsamlı sistem özeti ve canlı KPI grafikleri.
-* Stok Yönetimi: Ürünlerin, kritik stok seviyelerinin ve fiyatların yönetilmesi.
-* Cari Yönetimi: Müşteri ve Tedarikçi kayıtlarının tutulması.
-* Stok Hareketleri: İş kurallarına (eksi stoğa düşmeme) bağlı, transaction garantili giriş/çıkış işlemleri.
+**Frontend (Kullanıcı Arayüzü)**
+- React 18 (TypeScript)
+- Vite (Hızlı Derleme Aracı)
+- Tailwind CSS & Lucide React (Modern UI Tasarımı)
+- TanStack React Query (Gelişmiş Veri Önbellekleme ve Yönetimi)
+- Axios (Merkezi İstek ve Interceptor Yönetimi)
+- React Router DOM (Korumalı Rotalar)
 
 ---
 
 ## 🛠️ Kurulum ve Çalıştırma
 
-Projeyi kendi bilgisayarınızda yerel olarak (localhost) çalıştırmak için aşağıdaki adımları takip edebilirsiniz.
+Projeyi bilgisayarınızda çalıştırmak için aşağıdaki adımları izleyin:
 
-### Ön Koşullar
-Bilgisayarınızda şunların kurulu olduğundan emin olun:
-* .NET 10 SDK
-* Node.js (v18 veya üzeri)
-* SQL Server (LocalDB veya tam sürüm)
+### 1. Gereksinimler
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [Node.js](https://nodejs.org/) (v18 veya üzeri)
+- SQL Server veya LocalDB
 
-### 1. Backend'i (API) Ayağa Kaldırma
+### 2. Backend'i (API) Ayağa Kaldırma
+Terminali açın ve projenin ana dizininde aşağıdaki komutları sırasıyla çalıştırın:
 
-1. Terminal açın ve projenin ana dizinine gidin.
-2. Veritabanı bağlantı ayarlarını kontrol edin. Proje varsayılan olarak appsettings.json içinde yerel SQL Server'a bağlanacak şekilde ayarlanmıştır.
-3. Veritabanını oluşturmak ve tabloları eklemek için (eğer henüz yapılmadıysa) Migration işlemini uygulayın:
-   dotnet ef database update --project MiniERP.Infrastructure --startup-project MiniERP.API
-4. Backend projesini çalıştırın:
-   dotnet run --project MiniERP.API
-5. API başarıyla çalıştığında, tarayıcınızdan Swagger arayüzüne giderek uç noktaları (endpoints) test edebilirsiniz. (Örn: http://localhost:5227/swagger)
+1. `cd MiniERP.API`
+2. `dotnet restore` (Gerekli paketleri indirir)
+3. `dotnet run --project MiniERP.API` (Uygulamayı başlatır)
 
-### 2. Frontend'i (Kullanıcı Arayüzü) Ayağa Kaldırma
+API varsayılan olarak `http://localhost:5227` adresinde çalışacaktır.
 
-Backend arka planda çalışmaya devam ederken, yeni bir terminal penceresi açın.
+### 3. Frontend'i (Arayüz) Ayağa Kaldırma
+Yeni bir terminal penceresi açın ve şu komutları çalıştırın:
 
-1. Frontend klasörünün içine girin:
-   cd minierp-frontend
-2. Gerekli kütüphaneleri (bağımlılıkları) indirin:
-   npm install
-3. React uygulamasını başlatın:
-   npm run dev
-4. Terminalde size verilen yerel adresi (genellikle http://localhost:5173/) tarayıcınızda açın.
+1. `cd minierp-frontend`
+2. `npm install` (Gerekli kütüphaneleri kurar)
+3. `npm run dev` (Arayüzü başlatır)
 
-Not: Frontend uygulaması (Axios), backend ile iletişim kurmak için src/services/api.ts dosyası içindeki baseURL adresini kullanır. Eğer backend farklı bir portta çalışıyorsa, bu dosyadaki port numarasını kendi backend portunuzla güncelleyebilirsiniz.
+Frontend varsayılan olarak `http://localhost:5173` adresinde çalışacaktır.
+
+---
+
+## 🔑 Sisteme Nasıl Giriş Yapılır? (Kullanıcı Oluşturma)
+
+Sistemde güvenli rotalama (Protected Routes) bulunduğu için üye olmadan veya giriş yapmadan Dashboard'a erişemezsiniz. İlk kullanıcıyı oluşturmak ve sisteme girmek için şu adımları izleyin:
+
+### Adım 1: Yeni Bir Kullanıcı (Tenant) Kaydetme
+1. Backend çalışırken tarayıcınızdan Swagger arayüzüne gidin: `http://localhost:5227/swagger`
+2. Sayfadaki **Auth** bölümü altındaki `POST /api/Auth/register` ucunu bulun ve "Try it out" butonuna tıklayın.
+3. Aşağıdaki gibi kendinize ait bilgileri doldurup "Execute" butonuna basın:
+   {
+     "fullName": "Kendi Adınız",
+     "email": "ornek@sirket.com",
+     "password": "GuvenliSifre123!",
+     "tenantId": "Firma_A_A.Ş."
+   }
+4. Eğer 200 (OK) yanıtını alırsanız, kullanıcınız veritabanına başarıyla kaydedilmiş demektir.
+
+### Adım 2: Arayüzden Sisteme Giriş
+1. Tarayıcınızdan Frontend uygulamasının adresine gidin: `http://localhost:5173`
+2. Karşınıza modern "MiniERP Sistemine Giriş" ekranı çıkacaktır.
+3. Swagger'da kayıt olurken kullandığınız e-posta adresini ve şifreyi girerek "Sisteme Giriş Yap" butonuna tıklayın.
+4. Başarılı girişte sistem token'ı tarayıcıya (LocalStorage) kaydedecek ve sizi doğrudan **Dashboard (Kontrol Paneli)** ekranına yönlendirecektir.
+5. Sol menünün (Sidebar) en altındaki profil kartında isminizi, firmanızı (TenantId) ve rolünüzü görebilirsiniz.
+
+---
+
+## 🛡️ Güvenlik ve Multi-Tenant (Çoklu Kiracı) Mimarisi
+
+Sistem **Multi-Tenant** mantığıyla çalışır. Bunun anlamı şudur:
+- Sisteme kayıt olan her kullanıcının bir `TenantId`'si (Firma/Şube Kodu) vardır.
+- Müşteriler, Ürünler ve Stok Hareketleri kaydedilirken arka planda otomatik olarak o anki kullanıcının `TenantId`'si ile etiketlenir.
+- Veriler listelenirken **Global Query Filters** (Entity Framework) sayesinde herkes sadece kendi firmasına (`TenantId`) ait verileri görebilir. Veri sızıntısı imkansızdır.
+- Tüm istekler Frontend'den (Axios Interceptor) otomatik olarak "Bearer Token" ile gönderilir ve Backend tarafından doğrulanır.
+
+---
+
+## 📁 Proje Yapısı (Clean Architecture)
+
+- **MiniERP.Domain:** Veritabanı varlıkları (Entities) ve temel arayüzler (Tenant sağlayıcılar vb.).
+- **MiniERP.Application:** İş kuralları (Services), DTO'lar, FluentValidation kuralları ve dışa açık Interface'ler.
+- **MiniERP.Infrastructure:** Veritabanı bağlamı (DbContext), Repository uygulamaları (EF Core) ve kimlik/tenant doğrulama sistemleri.
+- **MiniERP.API:** Dış dünyaya açılan kapı; Controller'lar, Swagger ayarları ve JWT konfigürasyonları.
+- **minierp-frontend:** React 18 ile yazılmış kullanıcı dostu, tek sayfalık (SPA) modern arayüz.
