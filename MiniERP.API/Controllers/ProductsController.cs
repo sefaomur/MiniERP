@@ -2,11 +2,12 @@ using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.DTOs.Product;
 using MiniERP.Application.Services.Interfaces;
-
+using Microsoft.AspNetCore.Authorization;
 namespace MiniERP.API.Controllers;
 
 // [ApiController] niteliği, bu sınıfın bir API Controller olduğunu .NET'e bildirir.
 // [Route] ile bu sınıfa dışarıdan nasıl ulaşılacağını belirliyoruz: "api/products"
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class ProductsController : ControllerBase

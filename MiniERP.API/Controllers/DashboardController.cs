@@ -1,8 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 
 namespace MiniERP.API.Controllers;
-
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class DashboardController : ControllerBase

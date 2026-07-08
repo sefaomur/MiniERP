@@ -14,14 +14,11 @@ public class HttpContextTenantProvider : ITenantProvider
 
     public string GetTenantId()
     {
-        // HTTP isteğinin başlıklarından (Headers) "X-Tenant-Id" değerini oku
-        var httpContext = _httpContextAccessor.HttpContext;
-        if (httpContext != null && httpContext.Request.Headers.TryGetValue("X-Tenant-Id", out var tenantId))
-        {
-            return tenantId.ToString();
-        }
-
-        // Eğer henüz giriş yapılmamışsa veya header boşsa sistemin patlamaması için varsayılan bir değer dönüyoruz
-        return "default-tenant";
+        // Token'ın içindeki "TenantId" mühürünü (Claim) okuyoruz
+        var tenantId = _httpContextAccessor.HttpContext?.User?.FindFirst("TenantId")?.Value;
+        
+        // Eğer token yoksa (login olunmamışsa) şimdilik boş dönebilir, 
+        // birazdan ekleyeceğimiz [Authorize] zaten yetkisiz girişi engelleyecek.
+        return string.IsNullOrEmpty(tenantId) ? "default-tenant" : tenantId;
     }
 }
