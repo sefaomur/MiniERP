@@ -1,9 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.DTOs.StockMovement;
 using MiniERP.Application.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 
 namespace MiniERP.API.Controllers;
-
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class StockMovementsController : ControllerBase

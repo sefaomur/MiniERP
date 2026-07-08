@@ -1,51 +1,88 @@
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi.Models;
+using System.Text;
 using MiniERP.Application;
 using MiniERP.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Frontend'den gelen isteklere izin veriyoruz
+// CORS Ayarları
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins("http://localhost:5173") // React uygulamamızın adresi
+        policy.WithOrigins("http://localhost:5173")
               .AllowAnyMethod()
               .AllowAnyHeader();
     });
 });
 
-// --- 1. SİSTEME GEREKLİ SERVİSLERİ EKLİYORUZ ---
-// Controller sınıflarımızı (ProductsController vb.) .NET'e tanıtıyoruz.
 builder.Services.AddControllers(); 
-
-// Swagger (Test Arayüzü) için gerekli servisleri ekliyoruz.
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
 
-// Kendi yazdığımız katmanların servislerini ekliyoruz
+// --- 1. İŞTE AUTHORIZE BUTONUNU GERİ GETİREN KISIM ---
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new OpenApiInfo { Title = "MiniERP API", Version = "v1" });
+    
+    // Kilit (Authorize) butonunun ayarı
+    c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Description = "JWT Token'ınızı buraya yapıştırın. Örnek: Bearer eyJhbGci...",
+        Name = "Authorization",
+        In = ParameterLocation.Header,
+        Type = SecuritySchemeType.ApiKey,
+        Scheme = "Bearer"
+    });
+    
+    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
+            },
+            Array.Empty<string>()
+        }
+    });
+});
+
+// --- 2. JWT KİMLİK DOĞRULAMA AYARLARI ---
+var secretKey = builder.Configuration["JwtSettings:Secret"];
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = builder.Configuration["JwtSettings:Issuer"],
+            ValidAudience = builder.Configuration["JwtSettings:Audience"],
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey!))
+        };
+    });
+
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
-// --- 2. UYGULAMA ÇALIŞIRKEN KULLANILACAK ARAKATMANLAR (MIDDLEWARE) ---
-// Sadece geliştirme (Development) ortamındayken Swagger test ekranını aç
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
 }
 
-// Güvenlik uyarısı almamak için HTTPS yönlendirmesini şimdilik kapalı tutuyoruz
-// app.UseHttpsRedirection(); 
-
-// CORS politikasını aktif ediyoruz (Authorization'dan önce olmalı)
 app.UseCors("AllowFrontend");
 
+// --- 3. GÜVENLİK DUVARLARI ---
+app.UseAuthentication();
 app.UseAuthorization();
 
-// En kritik kısım: Sisteme gelen istekleri (Örn: /api/products) bizim yazdığımız Controller'lara yönlendir.
 app.MapControllers(); 
 
 app.Run();

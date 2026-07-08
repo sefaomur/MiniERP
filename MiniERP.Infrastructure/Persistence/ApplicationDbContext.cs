@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MiniERP.Domain.Common;
 using MiniERP.Domain.Entities;
 
+
 namespace MiniERP.Infrastructure.Persistence;
 
 public class ApplicationDbContext : DbContext
@@ -20,6 +21,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<Product> Products { get; set; }
     public DbSet<StockMovement> StockMovements { get; set; }
     public DbSet<Customer> Customers { get; set; }
+    
+    public DbSet<User> Users { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -35,7 +38,9 @@ public class ApplicationDbContext : DbContext
 
         // Customer tablosu için tenant filtresi
         modelBuilder.Entity<Customer>().HasQueryFilter(c => c.TenantId == _currentTenantId);
-        
+
+        modelBuilder.Entity<User>().HasQueryFilter(u => u.TenantId == _currentTenantId);
+
         // Dinamik özellikleri (JSON string) veritabanında düzgün saklamak için ayar yapabiliriz.
         modelBuilder.Entity<Product>()
             .Property(p => p.AdditionalProperties)

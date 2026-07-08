@@ -2,9 +2,10 @@ using FluentValidation;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.DTOs.Customer;
 using MiniERP.Application.Services.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 
 namespace MiniERP.API.Controllers;
-
+[Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class CustomersController : ControllerBase
