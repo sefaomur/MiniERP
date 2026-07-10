@@ -1,94 +1,101 @@
 # MiniERP - Multi-Tenant SaaS Yönetim Sistemi
 
-MiniERP, modern web teknolojileri kullanılarak geliştirilmiş, çok kiracılı (Multi-Tenant) mimariye sahip kapsamlı bir kurumsal kaynak planlama (ERP) projesidir. Sistem; stok takibi, cari (müşteri) yönetimi ve depo hareketleri gibi temel ERP süreçlerini güvenli bir şekilde yönetmeyi sağlar.
+MiniERP, çok kiracılı (Multi-Tenant) mimari standartlarına uygun, Clean Architecture prensipleriyle geliştirilmiş bir kurumsal kaynak planlama (ERP) platformudur. Proje; stok yönetimi, cari takibi, esnek ürün nitelendirmeleri ve işletmeye özel fiyatlandırma süreçlerinin güvenli ve izole bir şekilde yönetilmesini sağlar.
+
+## 🛠️ Öne Çıkan Mimari Özellikler
+
+* **Veri İzolasyonu (Multi-Tenancy):** Sisteme kayıt olan her işletme benzersiz bir `TenantId` ile temsil edilir. Entity Framework Core "Global Query Filters" altyapısı kullanılarak veritabanı seviyesinde tam izolasyon sağlanır; kiracılar yalnızca kendi verilerine erişebilir.
+* **Kategori Yönetimi (Master Data):** Ürün gruplandırmaları metin tabanlı alanlar yerine, bağımsız ve ilişkisel bir Kategori tablosu üzerinden yönetilir.
+* **Dinamik Ürün Özellikleri ve Versiyonlama (EAV Mimarisi):** İşletmeler kendi sektör veya ürün gruplarına özgü nitelik tanımlamalarını (Örn: Renk, Beden, İşlemci Tipi) versiyon kontrollü (`v1`, `v2`) olarak dinamik şekilde sisteme kaydedebilir. Bu tanımlar ürün kartlarıyla esnek bir şekilde ilişkilendirilir.
+* **Cari Bazlı Fiyatlandırma:** Standart ürün liste fiyatlarının yanı sıra, belirli müşterilere (cari) yönelik özel fiyat matrisleri tanımlanabilir. Satış süreçlerinde sistem öncelikle müşteriye özel tanımlanmış fiyat listesini referans alır.
+* **Gelişmiş Form ve Veri Yönetimi:** Stok ve cari modüllerinde tam CRUD (Ekleme, Listeleme, Güncelleme, Silme) işlevleri asenkron durum yönetimleri (Edit Mode) ile entegre çalışır.
+
+---
 
 ## 🚀 Kullanılan Teknolojiler
 
 **Backend (API - Clean Architecture)**
 - .NET 10 (Web API)
 - Entity Framework Core (SQL Server / LocalDB)
-- JWT (JSON Web Token) Kimlik Doğrulama
-- BCrypt Şifreleme
-- Swagger / OpenAPI
+- JWT (JSON Web Token) Kimlik Doğrulama & Yetkilendirme
+- BCrypt Şifre Güvenliği
+- Swagger / OpenAPI Dokümantasyonu
 
 **Frontend (Kullanıcı Arayüzü)**
 - React 18 (TypeScript)
-- Vite (Hızlı Derleme Aracı)
-- Tailwind CSS & Lucide React (Modern UI Tasarımı)
-- TanStack React Query (Gelişmiş Veri Önbellekleme ve Yönetimi)
-- Axios (Merkezi İstek ve Interceptor Yönetimi)
-- React Router DOM (Korumalı Rotalar)
+- Vite (Derleme Araç Seti)
+- Tailwind CSS & Lucide React (Arayüz Tasarımı ve İkon Seti)
+- TanStack React Query (Veri Önbellekleme, Senkronizasyon ve Sunucu Durum Yönetimi)
+- Axios (Merkezi HTTP İstekleri ve Interceptor Yönetimi)
+- React Router DOM (Korumalı Rotalama)
 
 ---
 
-## 🛠️ Kurulum ve Çalıştırma
+## 📁 Katmanlı Proje Yapısı
 
-Projeyi bilgisayarınızda çalıştırmak için aşağıdaki adımları izleyin:
+- **MiniERP.Domain:** Temel iş varlıkları (Entities - User, Product, Category, Customer, ProductAttribute vb.), veri sözleşmeleri ve çoklu kiracı arayüzleri.
+- **MiniERP.Application:** İş kuralları (Services), Veri Transfer Nesneleri (DTOs), doğrulama kuralları (FluentValidation) ve repository arayüzleri.
+- **MiniERP.Infrastructure:** Veritabanı bağlamı (DbContext), Veritabanı Göçleri (Migrations), EF Core Repository implementasyonları ve kiracı sağlayıcı servisler.
+- **MiniERP.API:** Sunucu katmanı; Controller sınıfları, JWT konfigürasyonu ve bağımlılık enjeksiyonları (Dependency Injection).
+- **minierp-frontend:** Bileşen tabanlı, optimize edilmiş Single Page Application (SPA) arayüzü.
 
-### 1. Gereksinimler
+---
+
+## 💻 Kurulum ve Çalıştırma
+
+### Sistem Gereksinimleri
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - [Node.js](https://nodejs.org/) (v18 veya üzeri)
-- SQL Server veya LocalDB
+- SQL Server ya da LocalDB instance'ı
 
-### 2. Backend'i (API) Ayağa Kaldırma
-Terminali açın ve projenin ana dizininde aşağıdaki komutları sırasıyla çalıştırın:
+### 1. Veritabanı ve API Katmanını Başlatma
+Terminal üzerinden projenin ana dizinine gidin ve aşağıdaki komutları çalıştırın:
 
-1. `cd MiniERP.API`
-2. `dotnet restore` (Gerekli paketleri indirir)
-3. `dotnet run --project MiniERP.API` (Uygulamayı başlatır)
+```bash
+# Bağımlılıkları geri yükleyin
+dotnet restore
 
-API varsayılan olarak `http://localhost:5227` adresinde çalışacaktır.
+# Veritabanını en güncel şemaya göre oluşturun/güncelleyin
+dotnet ef database update --project MiniERP.Infrastructure --startup-project MiniERP.API
 
-### 3. Frontend'i (Arayüz) Ayağa Kaldırma
-Yeni bir terminal penceresi açın ve şu komutları çalıştırın:
+# Projeyi çalıştırın
+dotnet run --project MiniERP.API
 
-1. `cd minierp-frontend`
-2. `npm install` (Gerekli kütüphaneleri kurar)
-3. `npm run dev` (Arayüzü başlatır)
+```
 
-Frontend varsayılan olarak `http://localhost:5173` adresinde çalışacaktır.
+API servisi varsayılan olarak `http://localhost:5227` adresinde ayağa kalkacaktır.
 
----
+### 2. Frontend Katmanını Başlatma
 
-## 🔑 Sisteme Nasıl Giriş Yapılır? (Kullanıcı Oluşturma)
+Yeni bir terminal penceresi açarak arayüz dizinine geçiş yapın:
 
-Sistemde güvenli rotalama (Protected Routes) bulunduğu için üye olmadan veya giriş yapmadan Dashboard'a erişemezsiniz. İlk kullanıcıyı oluşturmak ve sisteme girmek için şu adımları izleyin:
+```bash
+cd minierp-frontend
+npm install
+npm run dev
 
-### Adım 1: Yeni Bir Kullanıcı (Tenant) Kaydetme
-1. Backend çalışırken tarayıcınızdan Swagger arayüzüne gidin: `http://localhost:5227/swagger`
-2. Sayfadaki **Auth** bölümü altındaki `POST /api/Auth/register` ucunu bulun ve "Try it out" butonuna tıklayın.
-3. Aşağıdaki gibi kendinize ait bilgileri doldurup "Execute" butonuna basın:
-   {
-     "fullName": "Kendi Adınız",
-     "email": "ornek@sirket.com",
-     "password": "GuvenliSifre123!",
-     "tenantId": "Firma_A_A.Ş."
-   }
-4. Eğer 200 (OK) yanıtını alırsanız, kullanıcınız veritabanına başarıyla kaydedilmiş demektir.
+```
 
-### Adım 2: Arayüzden Sisteme Giriş
-1. Tarayıcınızdan Frontend uygulamasının adresine gidin: `http://localhost:5173`
-2. Karşınıza modern "MiniERP Sistemine Giriş" ekranı çıkacaktır.
-3. Swagger'da kayıt olurken kullandığınız e-posta adresini ve şifreyi girerek "Sisteme Giriş Yap" butonuna tıklayın.
-4. Başarılı girişte sistem token'ı tarayıcıya (LocalStorage) kaydedecek ve sizi doğrudan **Dashboard (Kontrol Paneli)** ekranına yönlendirecektir.
-5. Sol menünün (Sidebar) en altındaki profil kartında isminizi, firmanızı (TenantId) ve rolünüzü görebilirsiniz.
+Kullanıcı arayüzü varsayılan olarak `http://localhost:5173` adresinde çalışacaktır.
 
 ---
 
-## 🛡️ Güvenlik ve Multi-Tenant (Çoklu Kiracı) Mimarisi
+## 🔑 Kullanım Senaryosu ve İlk Giriş
 
-Sistem **Multi-Tenant** mantığıyla çalışır. Bunun anlamı şudur:
-- Sisteme kayıt olan her kullanıcının bir `TenantId`'si (Firma/Şube Kodu) vardır.
-- Müşteriler, Ürünler ve Stok Hareketleri kaydedilirken arka planda otomatik olarak o anki kullanıcının `TenantId`'si ile etiketlenir.
-- Veriler listelenirken **Global Query Filters** (Entity Framework) sayesinde herkes sadece kendi firmasına (`TenantId`) ait verileri görebilir. Veri sızıntısı imkansızdır.
-- Tüm istekler Frontend'den (Axios Interceptor) otomatik olarak "Bearer Token" ile gönderilir ve Backend tarafından doğrulanır.
+Sistem korumalı rotalara sahip olduğundan, geçerli bir oturum açma belirteci (JWT) olmadan panellere erişim engellenir. Sistemi test etmek için aşağıdaki adımları izleyebilirsiniz:
+
+### Adım 1: Yeni Kiracı (Tenant) Kaydı
+
+1. Tarayıcınız üzerinden Swagger arayüzüne gidin: `http://localhost:5227/swagger`
+2. **Auth** başlığı altındaki `POST /api/Auth/register` ucunu açın.
+3. İlgili parametreleri (`fullName`, `email`, `password`, `tenantId`) doldurarak isteği yürütün (Execute).
+4. `200 OK` yanıtı, kiracının ve kullanıcının sisteme başarıyla kaydedildiğini gösterir.
+
+### Adım 2: Panale Giriş ve Veri Akışı
+
+1. `http://localhost:5173` adresinden uygulamayı açın.
+2. Swagger üzerinden kaydettiğiniz e-posta ve şifre bilgileriyle sisteme giriş yapın.
+3. Başarılı kimlik doğrulamasının ardından sistem sizi **Dashboard** paneline yönlendirecektir.
+4. **Stok Yönetimi** ve **Cari Yönetimi** sayfalarını kullanmadan önce, Swagger üzerinden işletmenize ait temel tanımları (Kategoriler ve Ürün Özellikleri) oluşturmanız, ilişkisel veri yapısının doğru çalışması için önerilir.
 
 ---
-
-## 📁 Proje Yapısı (Clean Architecture)
-
-- **MiniERP.Domain:** Veritabanı varlıkları (Entities) ve temel arayüzler (Tenant sağlayıcılar vb.).
-- **MiniERP.Application:** İş kuralları (Services), DTO'lar, FluentValidation kuralları ve dışa açık Interface'ler.
-- **MiniERP.Infrastructure:** Veritabanı bağlamı (DbContext), Repository uygulamaları (EF Core) ve kimlik/tenant doğrulama sistemleri.
-- **MiniERP.API:** Dış dünyaya açılan kapı; Controller'lar, Swagger ayarları ve JWT konfigürasyonları.
-- **minierp-frontend:** React 18 ile yazılmış kullanıcı dostu, tek sayfalık (SPA) modern arayüz.
