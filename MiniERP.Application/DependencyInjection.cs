@@ -15,6 +15,9 @@ public static class DependencyInjection
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<IDashboardService, DashboardService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<ICategoryService, CategoryService>();
+        services.AddScoped<IProductAttributeService, ProductAttributeService>();
+        services.AddScoped<ICustomerProductPriceService, CustomerProductPriceService>();
 
         // Yazdığımız tüm FluentValidation kurallarını otomatik bulup sisteme ekler
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);

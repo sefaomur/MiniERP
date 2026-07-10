@@ -1,14 +1,33 @@
 // src/types/index.ts
 
+export interface Category {
+  id: string;
+  name: string;
+  description: string;
+  isActive: boolean;
+}
+
 export interface Product {
     id: string;
     name: string;
     sku: string;
-    category: string;
+    categoryId: string;
+    categoryName: string;
     price: number;
     currentStock: number;
     criticalStockLevel: number;
     additionalProperties?: string;
+    attributes: ProductAttributeValueDto[];
+  }
+
+  export interface UpdateProductDto {
+    name: string;
+    sku: string;
+    categoryId: string;
+    price: number;
+    criticalStockLevel: number;
+    additionalProperties?: string;
+    attributes: ProductAttributeValueDto[];
   }
   
   export interface Customer {
@@ -30,10 +49,11 @@ export interface Product {
   export interface CreateProductDto {
     name: string;
     sku: string;
-    category: string;
+    categoryId: string;
     price: number;
     criticalStockLevel: number;
     additionalProperties?: string;
+    attributes: ProductAttributeValueDto[];
   }
 
   export enum MovementType {
@@ -55,3 +75,41 @@ export interface Product {
     email?: string;
     type: number; // 1: Müşteri, 2: Tedarikçi
   }
+
+  export interface UpdateCustomerDto {
+    name: string;
+    taxNumber?: string;
+    phone?: string;
+    email?: string;
+    type: number; // 1: Müşteri, 2: Tedarikçi
+  }
+
+  export interface ProductAttribute {
+    id: string;
+    name: string;
+    version: string;
+    isActive: boolean;
+  }
+
+  export interface ProductAttributeValueDto {
+    attributeId: string;
+    attributeName?: string;
+    value: string;
+  }
+
+  // src/types/index.ts dosyasının en altına ekle:
+
+export interface CustomerProductPrice {
+  id: string;
+  customerId: string;
+  customerName: string;
+  productId: string;
+  productName: string;
+  specialPrice: number;
+}
+
+export interface CreateCustomerProductPriceDto {
+  customerId: string;
+  productId: string;
+  specialPrice: number;
+}

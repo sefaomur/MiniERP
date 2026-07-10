@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Domain.Entities;
 
+
 namespace MiniERP.Infrastructure.Persistence.Repositories;
 
 public class ProductRepository : IProductRepository
@@ -15,12 +16,22 @@ public class ProductRepository : IProductRepository
 
     public async Task<Product?> GetByIdAsync(Guid id)
     {
-        return await _context.Products.FindAsync(id);
+        return await _context.Products
+            .Include(p => p.Category)
+            // 🌟 YENİ: Özellikleri ve özellik isimlerini de sorguya dahil ediyoruz
+            .Include(p => p.AttributeValues)
+                .ThenInclude(av => av.ProductAttribute)
+            .FirstOrDefaultAsync(p => p.Id == id);
     }
 
     public async Task<IEnumerable<Product>> GetAllAsync()
     {
-        return await _context.Products.ToListAsync();
+        return await _context.Products
+            .Include(p => p.Category)
+            // 🌟 YENİ: Özellikleri ve özellik isimlerini de sorguya dahil ediyoruz
+            .Include(p => p.AttributeValues)
+                .ThenInclude(av => av.ProductAttribute)
+            .ToListAsync();
     }
 
     public async Task AddAsync(Product product)

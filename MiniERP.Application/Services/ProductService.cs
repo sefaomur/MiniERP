@@ -9,7 +9,6 @@ public class ProductService : IProductService
 {
     private readonly IProductRepository _productRepository;
 
-    // Dependency Injection ile Repository'i içeri alıyoruz
     public ProductService(IProductRepository productRepository)
     {
         _productRepository = productRepository;
@@ -19,17 +18,24 @@ public class ProductService : IProductService
     {
         var products = await _productRepository.GetAllAsync();
         
-        // Entity listesini DTO listesine çeviriyoruz (Mapping)
         return products.Select(p => new ProductDto
         {
             Id = p.Id,
             Name = p.Name,
             Sku = p.Sku,
-            Category = p.Category,
+            CategoryId = p.CategoryId,
+            CategoryName = p.Category != null ? p.Category.Name : "Kategori Yok",
             Price = p.Price,
             CurrentStock = p.CurrentStock,
             CriticalStockLevel = p.CriticalStockLevel,
-            AdditionalProperties = p.AdditionalProperties
+            
+            // 🌟 YENİ: Dinamik Özellikleri Eşleştiriyoruz
+            Attributes = p.AttributeValues.Select(av => new ProductAttributeValueDto
+            {
+                AttributeId = av.ProductAttributeId,
+                AttributeName = av.ProductAttribute?.Name ?? "Bilinmiyor",
+                Value = av.Value
+            }).ToList()
         });
     }
 
@@ -43,26 +49,39 @@ public class ProductService : IProductService
             Id = product.Id,
             Name = product.Name,
             Sku = product.Sku,
-            Category = product.Category,
+            CategoryId = product.CategoryId,
+            CategoryName = product.Category != null ? product.Category.Name : "Kategori Yok",
             Price = product.Price,
             CurrentStock = product.CurrentStock,
             CriticalStockLevel = product.CriticalStockLevel,
-            AdditionalProperties = product.AdditionalProperties
+            
+            // 🌟 YENİ
+            Attributes = product.AttributeValues.Select(av => new ProductAttributeValueDto
+            {
+                AttributeId = av.ProductAttributeId,
+                AttributeName = av.ProductAttribute?.Name ?? "Bilinmiyor",
+                Value = av.Value
+            }).ToList()
         };
     }
 
     public async Task<ProductDto> CreateProductAsync(CreateProductDto dto)
     {
-        // DTO'dan gelen verilerle yeni bir Entity (Varlık) oluşturuyoruz
         var product = new Product
         {
             Name = dto.Name,
             Sku = dto.Sku,
-            Category = dto.Category,
+            CategoryId = dto.CategoryId,
             Price = dto.Price,
             CriticalStockLevel = dto.CriticalStockLevel,
-            AdditionalProperties = dto.AdditionalProperties,
-            CurrentStock = 0 // Yeni eklenen ürünün stoğu başlangıçta 0'dır
+            CurrentStock = 0,
+            
+            // 🌟 YENİ: Gelen listeyi veritabanı objesine (Entity) çeviriyoruz
+            AttributeValues = dto.Attributes.Select(a => new ProductAttributeValue
+            {
+                ProductAttributeId = a.AttributeId,
+                Value = a.Value
+            }).ToList()
         };
 
         await _productRepository.AddAsync(product);
@@ -76,12 +95,21 @@ public class ProductService : IProductService
         var product = await _productRepository.GetByIdAsync(id);
         if (product == null) throw new Exception("Ürün bulunamadı.");
 
-        // Sadece güncellenmesine izin verdiğimiz alanları değiştiriyoruz (Örn: SKU değişmez)
         product.Name = dto.Name;
-        product.Category = dto.Category;
+        product.CategoryId = dto.CategoryId;
         product.Price = dto.Price;
         product.CriticalStockLevel = dto.CriticalStockLevel;
-        product.AdditionalProperties = dto.AdditionalProperties;
+
+        // 🌟 YENİ: Eski özellikleri temizleyip yenilerini ekliyoruz
+        product.AttributeValues.Clear();
+        foreach (var attr in dto.Attributes)
+        {
+            product.AttributeValues.Add(new ProductAttributeValue
+            {
+                ProductAttributeId = attr.AttributeId,
+                Value = attr.Value
+            });
+        }
 
         _productRepository.Update(product);
         await _productRepository.SaveChangesAsync();

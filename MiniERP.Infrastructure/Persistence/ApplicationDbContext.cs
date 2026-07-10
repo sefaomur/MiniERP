@@ -23,6 +23,11 @@ public class ApplicationDbContext : DbContext
     public DbSet<Customer> Customers { get; set; }
     
     public DbSet<User> Users { get; set; }
+    public DbSet<Category> Categories { get; set; }
+    public DbSet<ProductAttribute> ProductAttributes { get; set; }
+    public DbSet<ProductAttributeValue> ProductAttributeValues { get; set; }
+    
+    public DbSet<CustomerProductPrice> CustomerProductPrices { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -41,10 +46,52 @@ public class ApplicationDbContext : DbContext
 
         modelBuilder.Entity<User>().HasQueryFilter(u => u.TenantId == _currentTenantId);
 
-        // Dinamik özellikleri (JSON string) veritabanında düzgün saklamak için ayar yapabiliriz.
+        modelBuilder.Entity<Category>().HasQueryFilter(c => c.TenantId == _currentTenantId);
+
+        modelBuilder.Entity<CustomerProductPrice>().HasQueryFilter(cpp => cpp.TenantId == _currentTenantId);
+
         modelBuilder.Entity<Product>()
-            .Property(p => p.AdditionalProperties)
-            .HasColumnType("nvarchar(max)"); // SQL Server için büyük metin/JSON alanı
+            .HasOne(p => p.Category)
+            .WithMany(c => c.Products)
+            .HasForeignKey(p => p.CategoryId)
+            .OnDelete(DeleteBehavior.Restrict); // Kategori silinirse içindeki ürünler yanlışlıkla silinmesin!
+
+        // Dinamik özellikleri (JSON string) veritabanında düzgün saklamak için ayar yapabiliriz.
+        // modelBuilder.Entity<Product>()
+        //     .Property(p => p.AdditionalProperties)
+        //     .HasColumnType("nvarchar(max)"); // SQL Server için büyük metin/JSON alanı
+
+        modelBuilder.Entity<ProductAttribute>().HasQueryFilter(pa => pa.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductAttributeValue>().HasQueryFilter(pav => pav.TenantId == _currentTenantId);
+
+        // Müşteri (Cari) silinirse, ona ait özel fiyat tanımlamaları da otomatik silinsin
+        modelBuilder.Entity<CustomerProductPrice>()
+            .HasOne(cpp => cpp.Customer)
+            .WithMany()
+            .HasForeignKey(cpp => cpp.CustomerId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Bir ürün silinmek istenirse ve bir müşteriye özel fiyatı tanımlıysa, 
+        // önce o özel fiyatın silinmesini zorunlu kıl (Veri tutarlılığı koruması)
+        modelBuilder.Entity<CustomerProductPrice>()
+            .HasOne(cpp => cpp.Product)
+            .WithMany()
+            .HasForeignKey(cpp => cpp.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Ürün silinirse, ona ait özellik değerleri de SQL'den otomatik silinsin
+        modelBuilder.Entity<ProductAttributeValue>()
+            .HasOne(pav => pav.Product)
+            .WithMany(p => p.AttributeValues)
+            .HasForeignKey(pav => pav.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Kullanılan bir Özellik Tanımı (Master Data) silinmeye çalışılırsa SQL hata versin (Koruma)
+        modelBuilder.Entity<ProductAttributeValue>()
+            .HasOne(pav => pav.ProductAttribute)
+            .WithMany()
+            .HasForeignKey(pav => pav.ProductAttributeId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 
     // Veritabanına kaydetme (Save) tetiklendiğinde araya giriyoruz
