@@ -1,22 +1,29 @@
 using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.DTOs.Customer;
 using MiniERP.Application.Services.Interfaces;
-using Microsoft.AspNetCore.Authorization;
+using MiniERP.API.Extensions;
 
 namespace MiniERP.API.Controllers;
+
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class CustomersController : ControllerBase
 {
     private readonly ICustomerService _customerService;
-    private readonly IValidator<CreateCustomerDto> _validator;
+    private readonly IValidator<CreateCustomerDto> _createValidator;
+    private readonly IValidator<UpdateCustomerDto> _updateValidator;
 
-    public CustomersController(ICustomerService customerService, IValidator<CreateCustomerDto> validator)
+    public CustomersController(
+        ICustomerService customerService,
+        IValidator<CreateCustomerDto> createValidator,
+        IValidator<UpdateCustomerDto> updateValidator)
     {
         _customerService = customerService;
-        _validator = validator;
+        _createValidator = createValidator;
+        _updateValidator = updateValidator;
     }
 
     [HttpGet]
@@ -32,9 +39,7 @@ public class CustomersController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateCustomerDto dto)
     {
-        var validationResult = await _validator.ValidateAsync(dto);
-        if (!validationResult.IsValid) return BadRequest(validationResult.Errors);
-
+        await _createValidator.ValidateAndThrowAsync(dto);
         var result = await _customerService.CreateAsync(dto);
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
     }
@@ -42,14 +47,15 @@ public class CustomersController : ControllerBase
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateCustomerDto dto)
     {
-        try { await _customerService.UpdateAsync(id, dto); return NoContent(); }
-        catch (Exception ex) { return BadRequest(new { Message = ex.Message }); }
+        await _updateValidator.ValidateAndThrowAsync(dto);
+        await _customerService.UpdateAsync(id, dto);
+        return NoContent();
     }
 
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        try { await _customerService.DeleteAsync(id); return NoContent(); }
-        catch (Exception ex) { return BadRequest(new { Message = ex.Message }); }
+        await _customerService.DeleteAsync(id);
+        return NoContent();
     }
 }

@@ -21,13 +21,14 @@ public class ApplicationDbContext : DbContext
     public DbSet<Product> Products { get; set; }
     public DbSet<StockMovement> StockMovements { get; set; }
     public DbSet<Customer> Customers { get; set; }
-    
+
     public DbSet<User> Users { get; set; }
     public DbSet<Category> Categories { get; set; }
     public DbSet<ProductAttribute> ProductAttributes { get; set; }
     public DbSet<ProductAttributeValue> ProductAttributeValues { get; set; }
-    
+
     public DbSet<CustomerProductPrice> CustomerProductPrices { get; set; }
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,42 +38,34 @@ public class ApplicationDbContext : DbContext
         // Eğer veritabanı nesnesi IMustHaveTenant arayüzünü uyguluyorsa, 
         // yapılan tüm sorgulara otomatik olarak "TenantId == _currentTenantId" filtresini ekle.
         modelBuilder.Entity<Product>().HasQueryFilter(p => p.TenantId == _currentTenantId);
-
-        // StockMovement tablosu için de tenant güvenliğini sağlıyoruz
         modelBuilder.Entity<StockMovement>().HasQueryFilter(s => s.TenantId == _currentTenantId);
-
-        // Customer tablosu için tenant filtresi
         modelBuilder.Entity<Customer>().HasQueryFilter(c => c.TenantId == _currentTenantId);
-
         modelBuilder.Entity<User>().HasQueryFilter(u => u.TenantId == _currentTenantId);
-
         modelBuilder.Entity<Category>().HasQueryFilter(c => c.TenantId == _currentTenantId);
-
         modelBuilder.Entity<CustomerProductPrice>().HasQueryFilter(cpp => cpp.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductAttribute>().HasQueryFilter(pa => pa.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductAttributeValue>().HasQueryFilter(pav => pav.TenantId == _currentTenantId);
+
+        modelBuilder.Entity<Product>()
+            .HasIndex(p => new { p.TenantId, p.Sku })
+            .IsUnique();
+
+        modelBuilder.Entity<User>()
+            .HasIndex(u => new { u.TenantId, u.Email })
+            .IsUnique();
 
         modelBuilder.Entity<Product>()
             .HasOne(p => p.Category)
             .WithMany(c => c.Products)
             .HasForeignKey(p => p.CategoryId)
-            .OnDelete(DeleteBehavior.Restrict); // Kategori silinirse içindeki ürünler yanlışlıkla silinmesin!
+            .OnDelete(DeleteBehavior.Restrict);
 
-        // Dinamik özellikleri (JSON string) veritabanında düzgün saklamak için ayar yapabiliriz.
-        // modelBuilder.Entity<Product>()
-        //     .Property(p => p.AdditionalProperties)
-        //     .HasColumnType("nvarchar(max)"); // SQL Server için büyük metin/JSON alanı
-
-        modelBuilder.Entity<ProductAttribute>().HasQueryFilter(pa => pa.TenantId == _currentTenantId);
-        modelBuilder.Entity<ProductAttributeValue>().HasQueryFilter(pav => pav.TenantId == _currentTenantId);
-
-        // Müşteri (Cari) silinirse, ona ait özel fiyat tanımlamaları da otomatik silinsin
         modelBuilder.Entity<CustomerProductPrice>()
             .HasOne(cpp => cpp.Customer)
             .WithMany()
             .HasForeignKey(cpp => cpp.CustomerId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        // Bir ürün silinmek istenirse ve bir müşteriye özel fiyatı tanımlıysa, 
-        // önce o özel fiyatın silinmesini zorunlu kıl (Veri tutarlılığı koruması)
         modelBuilder.Entity<CustomerProductPrice>()
             .HasOne(cpp => cpp.Product)
             .WithMany()
@@ -92,6 +85,28 @@ public class ApplicationDbContext : DbContext
             .WithMany()
             .HasForeignKey(pav => pav.ProductAttributeId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // Ana ürün silinmeden önce varyantların kaldırılması gerekir (Restrict).
+        modelBuilder.Entity<Product>()
+            .HasOne(p => p.ParentProduct)
+            .WithMany(p => p.Variants)
+            .HasForeignKey(p => p.ParentProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Bir ürün silinmek istenirse ve önceden yapılmış stok hareketleri (geçmişi) varsa, 
+        // önce hareketlerin silinmesini zorunlu kıl. (Geçmiş muhasebe kayıtlarının bozulmaması için)
+        modelBuilder.Entity<StockMovement>()
+            .HasOne(sm => sm.Product)
+            .WithMany()
+            .HasForeignKey(sm => sm.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Cari (Müşteri) silinse bile stok hareket kaydı kalsın, sadece müşteri bilgisi boşa düşsün (null olsun).
+        modelBuilder.Entity<StockMovement>()
+            .HasOne(sm => sm.Customer)
+            .WithMany()
+            .HasForeignKey(sm => sm.CustomerId)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 
     // Veritabanına kaydetme (Save) tetiklendiğinde araya giriyoruz
@@ -107,7 +122,12 @@ public class ApplicationDbContext : DbContext
                 // Eğer nesne çok kiracılı yapıyı destekliyorsa, TenantId'yi otomatik ata
                 if (entry.Entity is IMustHaveTenant mustHaveTenant)
                 {
-                    mustHaveTenant.TenantId = _currentTenantId;
+                    // TenantId zaten atanmışsa (ör. kayıt sırasında oluşturulan kullanıcının
+                    // kendi tenant'ı) koru; yalnızca boşsa aktif tenant'ı ata.
+                    if (string.IsNullOrWhiteSpace(mustHaveTenant.TenantId))
+                    {
+                        mustHaveTenant.TenantId = _currentTenantId;
+                    }
                 }
             }
             else if (entry.State == EntityState.Modified)

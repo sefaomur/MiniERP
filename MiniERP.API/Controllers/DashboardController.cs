@@ -1,8 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.Services.Interfaces;
-using Microsoft.AspNetCore.Authorization;
 
 namespace MiniERP.API.Controllers;
+
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
@@ -18,7 +19,12 @@ public class DashboardController : ControllerBase
     [HttpGet("kpi")]
     public async Task<IActionResult> GetKpis()
     {
-        var result = await _dashboardService.GetKpisAsync();
-        return Ok(result);
+        return Ok(await _dashboardService.GetKpisAsync());
+    }
+
+    [HttpGet("weekly-sales")]
+    public async Task<IActionResult> GetWeeklySales()
+    {
+        return Ok(await _dashboardService.GetWeeklySalesAsync());
     }
 }

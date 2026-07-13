@@ -10,4 +10,7 @@ public interface IProductRepository
     void Update(Product product);
     void Delete(Product product);
     Task<bool> SaveChangesAsync(); // Değişiklikleri veritabanına kaydetmek için
+                                   // IProductRepository.cs içine eklenecek yeni satır:
+    void RemoveAttributes(IEnumerable<ProductAttributeValue> attributes);
+    Task AddAttributeValueAsync(ProductAttributeValue attribute);
 }

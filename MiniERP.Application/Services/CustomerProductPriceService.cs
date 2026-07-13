@@ -1,3 +1,4 @@
+using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.CustomerProductPrice;
 using MiniERP.Application.Services.Interfaces;
@@ -50,7 +51,7 @@ public class CustomerProductPriceService : ICustomerProductPriceService
         var existingPrices = await _repository.GetAllAsync();
         if (existingPrices.Any(x => x.CustomerId == dto.CustomerId && x.ProductId == dto.ProductId))
         {
-            throw new Exception("Bu müşteriye bu ürün için zaten özel bir fiyat tanımlanmış!");
+            throw new ConflictException("Bu müşteriye bu ürün için zaten özel bir fiyat tanımlanmış!");
         }
 
         var priceEntity = new CustomerProductPrice
@@ -63,13 +64,13 @@ public class CustomerProductPriceService : ICustomerProductPriceService
         await _repository.AddAsync(priceEntity);
         await _repository.SaveChangesAsync();
 
-        return await GetByIdAsync(priceEntity.Id) ?? throw new Exception("Özel fiyat oluşturulamadı.");
+        return await GetByIdAsync(priceEntity.Id) ?? throw new NotFoundException("Özel fiyat oluşturulamadı.");
     }
 
     public async Task UpdateAsync(Guid id, UpdateCustomerProductPriceDto dto)
     {
         var priceEntity = await _repository.GetByIdAsync(id);
-        if (priceEntity == null) throw new Exception("Özel fiyat kaydı bulunamadı.");
+        if (priceEntity == null) throw new NotFoundException("Özel fiyat kaydı bulunamadı.");
 
         priceEntity.SpecialPrice = dto.SpecialPrice;
 
@@ -80,7 +81,7 @@ public class CustomerProductPriceService : ICustomerProductPriceService
     public async Task DeleteAsync(Guid id)
     {
         var priceEntity = await _repository.GetByIdAsync(id);
-        if (priceEntity == null) throw new Exception("Özel fiyat kaydı bulunamadı.");
+        if (priceEntity == null) throw new NotFoundException("Özel fiyat kaydı bulunamadı.");
 
         _repository.Delete(priceEntity);
         await _repository.SaveChangesAsync();

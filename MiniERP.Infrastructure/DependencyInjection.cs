@@ -21,6 +21,7 @@ public static class DependencyInjection
         // 3. Kendi yazdığımız TenantProvider'ı sisteme tanıtıyoruz
         // "Scoped" demek: Gelen her HTTP isteği (Request) için sadece 1 tane nesne üretilsin demektir.
         services.AddScoped<ITenantProvider, HttpContextTenantProvider>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IStockMovementRepository, StockMovementRepository>();
         services.AddScoped<ICustomerRepository, CustomerRepository>();

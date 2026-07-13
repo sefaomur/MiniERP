@@ -5,7 +5,9 @@ import {
   Users, 
   ArrowRightLeft, 
   LogOut,
-  Building2
+  Building2,
+  FolderTree,
+  Tags
 } from 'lucide-react';
 
 export const Sidebar = () => {
@@ -31,6 +33,8 @@ export const Sidebar = () => {
     { path: '/products', icon: <Package size={20} />, label: 'Stok Yönetimi' },
     { path: '/customers', icon: <Users size={20} />, label: 'Cari Yönetimi' },
     { path: '/movements', icon: <ArrowRightLeft size={20} />, label: 'Stok Hareketleri' },
+    { path: '/categories', icon: <FolderTree size={20} />, label: 'Kategoriler' },
+    { path: '/attributes', icon: <Tags size={20} />, label: 'Ürün Özellikleri' },
   ];
 
   return (
