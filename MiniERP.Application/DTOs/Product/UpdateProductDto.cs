@@ -10,4 +10,6 @@ public class UpdateProductDto
     public decimal Price { get; set; }
     public int CriticalStockLevel { get; set; }
     public List<ProductAttributeValueDto> Attributes { get; set; } = new();
+    // 🌟 YENİ: Eğer bu bir varyant olarak ekleniyorsa, bağlı olduğu ana ürünün ID'si
+    public Guid? ParentProductId { get; set; }
 }

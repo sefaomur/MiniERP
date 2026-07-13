@@ -1,3 +1,4 @@
+using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Customer;
 using MiniERP.Application.Services.Interfaces;
@@ -53,13 +54,13 @@ public class CustomerService : ICustomerService
         await _repository.AddAsync(customer);
         await _repository.SaveChangesAsync();
 
-        return await GetByIdAsync(customer.Id) ?? throw new Exception("Kayıt hatası.");
+        return await GetByIdAsync(customer.Id) ?? throw new NotFoundException("Kayıt hatası.");
     }
 
     public async Task UpdateAsync(Guid id, UpdateCustomerDto dto)
     {
         var customer = await _repository.GetByIdAsync(id);
-        if (customer == null) throw new Exception("Cari bulunamadı.");
+        if (customer == null) throw new NotFoundException("Cari bulunamadı.");
 
         customer.Name = dto.Name;
         customer.TaxNumber = dto.TaxNumber;
@@ -74,7 +75,7 @@ public class CustomerService : ICustomerService
     public async Task DeleteAsync(Guid id)
     {
         var customer = await _repository.GetByIdAsync(id);
-        if (customer == null) throw new Exception("Cari bulunamadı.");
+        if (customer == null) throw new NotFoundException("Cari bulunamadı.");
 
         _repository.Delete(customer);
         await _repository.SaveChangesAsync();

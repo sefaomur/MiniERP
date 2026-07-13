@@ -1,33 +1,36 @@
+using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.DTOs.StockMovement;
 using MiniERP.Application.Services.Interfaces;
-using Microsoft.AspNetCore.Authorization;
+using MiniERP.API.Extensions;
 
 namespace MiniERP.API.Controllers;
+
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
 public class StockMovementsController : ControllerBase
 {
-    private readonly IStockMovementService _stockMovementService;
+    private readonly IStockMovementService _service;
+    private readonly IValidator<CreateStockMovementDto> _createValidator;
 
-    public StockMovementsController(IStockMovementService stockMovementService)
+    public StockMovementsController(
+        IStockMovementService service,
+        IValidator<CreateStockMovementDto> createValidator)
     {
-        _stockMovementService = stockMovementService;
+        _service = service;
+        _createValidator = createValidator;
     }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll() => Ok(await _service.GetAllAsync());
 
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateStockMovementDto dto)
     {
-        try
-        {
-            await _stockMovementService.CreateMovementAsync(dto);
-            return Ok(new { Message = "Stok hareketi başarıyla işlendi." });
-        }
-        catch (Exception ex)
-        {
-            // İş kuralı ihlali varsa (Örn: Yetersiz stok), 400 Bad Request döneriz
-            return BadRequest(new { Message = ex.Message });
-        }
+        await _createValidator.ValidateAndThrowAsync(dto);
+        var result = await _service.CreateAsync(dto);
+        return CreatedAtAction(nameof(GetAll), new { id = result.Id }, result);
     }
 }

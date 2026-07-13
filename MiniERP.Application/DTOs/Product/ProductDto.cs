@@ -14,4 +14,6 @@ public class ProductDto
     public int CurrentStock { get; set; }
     public int CriticalStockLevel { get; set; }
     public List<ProductAttributeValueDto> Attributes { get; set; } = new();
+    public Guid? ParentProductId { get; set; }
+    public List<ProductDto> Variants { get; set; } = new();
 }

@@ -1,13 +1,14 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using System.Security.Claims;
 using System.Text;
 using MiniERP.Application;
 using MiniERP.Infrastructure;
+using MiniERP.API.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// CORS Ayarları
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
@@ -18,15 +19,13 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddControllers(); 
+builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 
-// --- 1. İŞTE AUTHORIZE BUTONUNU GERİ GETİREN KISIM ---
 builder.Services.AddSwaggerGen(c =>
 {
     c.SwaggerDoc("v1", new OpenApiInfo { Title = "MiniERP API", Version = "v1" });
-    
-    // Kilit (Authorize) butonunun ayarı
+
     c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
     {
         Description = "JWT Token'ınızı buraya yapıştırın. Örnek: Bearer eyJhbGci...",
@@ -35,7 +34,7 @@ builder.Services.AddSwaggerGen(c =>
         Type = SecuritySchemeType.ApiKey,
         Scheme = "Bearer"
     });
-    
+
     c.AddSecurityRequirement(new OpenApiSecurityRequirement
     {
         {
@@ -48,8 +47,10 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-// --- 2. JWT KİMLİK DOĞRULAMA AYARLARI ---
-var secretKey = builder.Configuration["JwtSettings:Secret"];
+var secretKey = builder.Configuration["JwtSettings:Secret"]
+    ?? throw new InvalidOperationException(
+        "JwtSettings:Secret yapılandırması bulunamadı. User Secrets veya ortam değişkeni tanımlayın.");
+
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -61,7 +62,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateIssuerSigningKey = true,
             ValidIssuer = builder.Configuration["JwtSettings:Issuer"],
             ValidAudience = builder.Configuration["JwtSettings:Audience"],
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey!))
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey)),
+            RoleClaimType = ClaimTypes.Role
         };
     });
 
@@ -71,6 +73,8 @@ builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -78,11 +82,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("AllowFrontend");
-
-// --- 3. GÜVENLİK DUVARLARI ---
 app.UseAuthentication();
 app.UseAuthorization();
-
-app.MapControllers(); 
+app.MapControllers();
 
 app.Run();

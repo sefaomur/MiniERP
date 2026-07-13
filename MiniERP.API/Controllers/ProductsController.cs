@@ -1,13 +1,12 @@
 using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.DTOs.Product;
 using MiniERP.Application.Services.Interfaces;
-using Microsoft.AspNetCore.Authorization;
+using MiniERP.API.Extensions;
 
 namespace MiniERP.API.Controllers;
 
-// [ApiController] niteliği, bu sınıfın bir API Controller olduğunu .NET'e bildirir.
-// [Route] ile bu sınıfa dışarıdan nasıl ulaşılacağını belirliyoruz: "api/products"
 [Authorize]
 [ApiController]
 [Route("api/[controller]")]
@@ -15,80 +14,51 @@ public class ProductsController : ControllerBase
 {
     private readonly IProductService _productService;
     private readonly IValidator<CreateProductDto> _createValidator;
+    private readonly IValidator<UpdateProductDto> _updateValidator;
 
-    // Dependency Injection ile Servis'imizi ve Validatör'ümüzü içeri alıyoruz
-    public ProductsController(IProductService productService, IValidator<CreateProductDto> createValidator)
+    public ProductsController(
+        IProductService productService,
+        IValidator<CreateProductDto> createValidator,
+        IValidator<UpdateProductDto> updateValidator)
     {
         _productService = productService;
         _createValidator = createValidator;
+        _updateValidator = updateValidator;
     }
 
-    // GET: api/products
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var products = await _productService.GetAllProductsAsync();
-        return Ok(products); // 200 OK durumu ile listeyi dönüyoruz
+        return Ok(await _productService.GetAllProductsAsync());
     }
 
-    // GET: api/products/{id}
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(Guid id)
     {
         var product = await _productService.GetProductByIdAsync(id);
-        
-        if (product == null) 
-            return NotFound(new { Message = "Ürün bulunamadı." }); // 404 Hata Kodu
-            
-        return Ok(product);
+        return product == null ? NotFound() : Ok(product);
     }
 
-    // POST: api/products
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateProductDto dto)
     {
-        // 1. Gelen veriyi FluentValidation ile kontrol ediyoruz
-        var validationResult = await _createValidator.ValidateAsync(dto);
-        if (!validationResult.IsValid)
-        {
-            // Eğer kurallara uymayan bir şey varsa 400 Bad Request ile hataları dön
-            return BadRequest(validationResult.Errors); 
-        }
-
-        // 2. Her şey yolundaysa servise gönderip ürünü oluştur
+        await _createValidator.ValidateAndThrowAsync(dto);
         var createdProduct = await _productService.CreateProductAsync(dto);
-        
-        // 3. 201 Created durum koduyla ve yeni ürünün adresiyle birlikte dön
         return CreatedAtAction(nameof(GetById), new { id = createdProduct.Id }, createdProduct);
     }
 
-    // PUT: api/products/{id}
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateProductDto dto)
     {
-        try
-        {
-            await _productService.UpdateProductAsync(id, dto);
-            return NoContent(); // 204 No Content (İşlem başarılı ama geriye dönecek bir data yok)
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { Message = ex.Message });
-        }
+        await _updateValidator.ValidateAndThrowAsync(dto);
+        await _productService.UpdateProductAsync(id, dto);
+        return NoContent();
     }
 
-    // DELETE: api/products/{id}
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(Guid id)
     {
-        try
-        {
-            await _productService.DeleteProductAsync(id);
-            return NoContent();
-        }
-        catch (Exception ex)
-        {
-            return BadRequest(new { Message = ex.Message });
-        }
+        await _productService.DeleteProductAsync(id);
+        return NoContent();
     }
 }

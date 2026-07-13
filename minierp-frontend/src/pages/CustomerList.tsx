@@ -52,7 +52,10 @@ export const CustomerList = () => {
   // 🌟 ÖZEL FİYAT STATELERİ
   const [isPriceModalOpen, setIsPriceModalOpen] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [priceFormData, setPriceFormData] = useState({ productId: '', specialPrice: 0 });
+  const [priceFormData, setPriceFormData] = useState({ mainProductId: '', productId: '', specialPrice: 0 });
+
+  const selectedMainProduct = products?.find(p => p.id === priceFormData.mainProductId);
+  const hasVariants = !!selectedMainProduct?.variants?.length;
 
   // 🌟 O an seçili olan müşterinin özel fiyatlarını filtrele
   const currentCustomerPrices = allPrices?.filter(p => p.customerId === selectedCustomer?.id) || [];
@@ -85,9 +88,12 @@ export const CustomerList = () => {
     e.preventDefault();
     if (!selectedCustomer) return;
 
+    const finalProductId = hasVariants ? priceFormData.productId : priceFormData.mainProductId;
+    if (!finalProductId) return alert('Lütfen ürün veya varyant seçiniz!');
+
     createPriceMutation.mutate(
-      { customerId: selectedCustomer.id, productId: priceFormData.productId, specialPrice: priceFormData.specialPrice },
-      { onSuccess: () => setPriceFormData({ productId: '', specialPrice: 0 }) } // Başarılıysa formu sıfırla
+      { customerId: selectedCustomer.id, productId: finalProductId, specialPrice: priceFormData.specialPrice },
+      { onSuccess: () => setPriceFormData({ mainProductId: '', productId: '', specialPrice: 0 }) }
     );
   };
 
@@ -196,29 +202,53 @@ export const CustomerList = () => {
       {/* 🌟 YENİ: ÖZEL FİYAT YÖNETİMİ MODALI */}
       <Modal
         isOpen={isPriceModalOpen}
-        onClose={() => { setIsPriceModalOpen(false); setSelectedCustomer(null); }}
+        onClose={() => { setIsPriceModalOpen(false); setSelectedCustomer(null); setPriceFormData({ mainProductId: '', productId: '', specialPrice: 0 }); }}
         title={`${selectedCustomer?.name} - Özel Fiyatlar`}
       >
         <div className="space-y-6">
           {/* Fiyat Ekleme Formu */}
-          <form onSubmit={handleAddPrice} className="flex gap-2 items-end bg-slate-50 p-4 rounded-xl border border-slate-200">
-            <div className="flex-1">
+          <form onSubmit={handleAddPrice} className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+            <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">Ürün Seçin</label>
               <select
                 required
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"
-                value={priceFormData.productId}
-                onChange={(e) => setPriceFormData({ ...priceFormData, productId: e.target.value })}
+                value={priceFormData.mainProductId}
+                onChange={(e) => setPriceFormData({ ...priceFormData, mainProductId: e.target.value, productId: '' })}
               >
                 <option value="">-- Ürün Seç --</option>
                 {products?.map(p => (
                   <option key={p.id} value={p.id}>
-                    {p.name} (Liste: ₺{p.price})
+                    {p.name}{p.variants?.length ? ` (${p.variants.length} varyant)` : ''} — Liste: ₺{p.price.toLocaleString('tr-TR')}
                   </option>
                 ))}
               </select>
             </div>
-            <div className="w-32">
+
+            {hasVariants && (
+              <div>
+                <label className="block text-xs font-bold text-blue-700 mb-1">Varyant Seçin</label>
+                <select
+                  required
+                  className="w-full border border-blue-300 rounded-lg px-3 py-2 text-sm bg-white"
+                  value={priceFormData.productId}
+                  onChange={(e) => setPriceFormData({ ...priceFormData, productId: e.target.value })}
+                >
+                  <option value="">-- Varyant Seç --</option>
+                  {selectedMainProduct?.variants.map(v => {
+                    const label = v.attributes.map(a => `${a.attributeName}: ${a.value}`).join(', ');
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {v.name}{label ? ` (${label})` : ''} — ₺{v.price.toLocaleString('tr-TR')}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
+            <div className="flex gap-2 items-end">
+            <div className="flex-1">
               <label className="block text-xs font-bold text-slate-700 mb-1">Özel Fiyat (₺)</label>
               <input
                 type="number" step="0.01" required min="0.1"
@@ -234,6 +264,7 @@ export const CustomerList = () => {
             >
               Ekle
             </button>
+            </div>
           </form>
 
           {/* Mevcut Özel Fiyatların Listesi */}

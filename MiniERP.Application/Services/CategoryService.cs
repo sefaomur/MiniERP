@@ -1,3 +1,4 @@
+using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Category;
 using MiniERP.Application.Services.Interfaces;
@@ -35,13 +36,13 @@ public class CategoryService : ICategoryService
         var category = new Category { Name = dto.Name, Description = dto.Description, IsActive = dto.IsActive };
         await _categoryRepository.AddAsync(category);
         await _categoryRepository.SaveChangesAsync();
-        return await GetCategoryByIdAsync(category.Id) ?? throw new Exception("Kategori oluşturulamadı.");
+        return await GetCategoryByIdAsync(category.Id) ?? throw new NotFoundException("Kategori oluşturulamadı.");
     }
 
     public async Task UpdateCategoryAsync(Guid id, UpdateCategoryDto dto)
     {
         var category = await _categoryRepository.GetByIdAsync(id);
-        if (category == null) throw new Exception("Kategori bulunamadı.");
+        if (category == null) throw new NotFoundException("Kategori bulunamadı.");
         
         category.Name = dto.Name;
         category.Description = dto.Description;
@@ -54,7 +55,7 @@ public class CategoryService : ICategoryService
     public async Task DeleteCategoryAsync(Guid id)
     {
         var category = await _categoryRepository.GetByIdAsync(id);
-        if (category == null) throw new Exception("Kategori bulunamadı.");
+        if (category == null) throw new NotFoundException("Kategori bulunamadı.");
         
         _categoryRepository.Delete(category);
         await _categoryRepository.SaveChangesAsync();
