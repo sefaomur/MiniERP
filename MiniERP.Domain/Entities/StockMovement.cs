@@ -16,8 +16,15 @@ public class StockMovement : BaseEntity, IMustHaveTenant
     public Customer? Customer { get; set; }
 
     // 3. İşlem Detayları
-    public StockMovementType Type { get; set; } // Giriş mi Çıkış mı?
+    public StockMovementType Type { get; set; } // Fiziksel yön: Giriş mi Çıkış mı?
+    public StockMovementCategory Category { get; set; } // İş kategorisi: Satın Alma / Satış / Sayım
     public int Quantity { get; set; } // Adet
-    public decimal UnitPrice { get; set; } // O anki işlem fiyatı (Geçmişe dönük raporlama için çok önemli!)
+    public decimal UnitPrice { get; set; } // KDV hariç birim fiyat (Geçmişe dönük raporlama için çok önemli!)
+
+    // 4. Vergilendirme (KDV hariç UnitPrice üzerinden hesaplanır)
+    public decimal TaxRate { get; set; } // Yüzde olarak KDV oranı (örn. 20 = %20)
+    public decimal TaxAmount { get; set; } // Hesaplanan toplam vergi tutarı
+    public decimal LineTotal { get; set; } // KDV dahil satır toplamı
+
     public string? Description { get; set; } // İrsaliye no, notlar vs.
 }

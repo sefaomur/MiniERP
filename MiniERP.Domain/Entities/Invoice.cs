@@ -1,0 +1,27 @@
+using MiniERP.Domain.Common;
+using MiniERP.Domain.Enums;
+
+namespace MiniERP.Domain.Entities;
+
+public class Invoice : BaseEntity, IMustHaveTenant
+{
+    public string TenantId { get; set; } = string.Empty;
+
+    public string InvoiceNumber { get; set; } = string.Empty;
+
+    public Guid CustomerId { get; set; }
+    public Customer? Customer { get; set; }
+
+    public InvoiceType Type { get; set; }
+    public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
+    public DateTime IssueDate { get; set; } = DateTime.UtcNow;
+
+    // Kalemlerden hesaplanan tutarlar (KDV hariç ara toplam, toplam vergi, genel toplam)
+    public decimal SubTotal { get; set; }
+    public decimal TaxTotal { get; set; }
+    public decimal GrandTotal { get; set; }
+
+    public string? Description { get; set; }
+
+    public ICollection<InvoiceLine> Lines { get; set; } = new List<InvoiceLine>();
+}

@@ -34,8 +34,12 @@ public class StockMovementService : IStockMovementService
             CustomerId = m.CustomerId,
             CustomerName = m.Customer?.Name,
             Type = m.Type,
+            Category = m.Category,
             Quantity = m.Quantity,
             UnitPrice = m.UnitPrice,
+            TaxRate = m.TaxRate,
+            TaxAmount = m.TaxAmount,
+            LineTotal = m.LineTotal,
             Description = m.Description,
             CreatedAt = m.CreatedAt
         });
@@ -47,17 +51,35 @@ public class StockMovementService : IStockMovementService
         if (product == null)
             throw new NotFoundException("Ürün bulunamadı.");
 
-        if (dto.Type == StockMovementType.Issue && product.CurrentStock < dto.Quantity)
+        // Fiziksel stok yönünü iş kategorisinden türet.
+        // Satın Alma → giriş, Satış → çıkış, Sayım/Düzeltme → kullanıcının seçtiği yön.
+        var movementType = dto.Category switch
+        {
+            StockMovementCategory.Purchase => StockMovementType.Entry,
+            StockMovementCategory.Sales => StockMovementType.Issue,
+            _ => dto.Type
+        };
+
+        if (movementType == StockMovementType.Issue && product.CurrentStock < dto.Quantity)
             throw new BusinessRuleException(
                 $"Yetersiz stok! (Mevcut: {product.CurrentStock}, İstenen: {dto.Quantity})");
+
+        // Vergi hesabı: KDV hariç tutar üzerinden.
+        var netTotal = dto.Quantity * dto.UnitPrice;
+        var taxAmount = netTotal * dto.TaxRate / 100m;
+        var lineTotal = netTotal + taxAmount;
 
         var movement = new StockMovement
         {
             ProductId = dto.ProductId,
             CustomerId = dto.CustomerId,
-            Type = dto.Type,
+            Type = movementType,
+            Category = dto.Category,
             Quantity = dto.Quantity,
             UnitPrice = dto.UnitPrice,
+            TaxRate = dto.TaxRate,
+            TaxAmount = taxAmount,
+            LineTotal = lineTotal,
             Description = dto.Description
         };
 
@@ -66,7 +88,7 @@ public class StockMovementService : IStockMovementService
         {
             await _movementRepository.AddAsync(movement);
 
-            if (dto.Type == StockMovementType.Entry)
+            if (movementType == StockMovementType.Entry)
                 product.CurrentStock += dto.Quantity;
             else
                 product.CurrentStock -= dto.Quantity;
@@ -88,8 +110,12 @@ public class StockMovementService : IStockMovementService
             ProductName = product.Name,
             CustomerId = movement.CustomerId,
             Type = movement.Type,
+            Category = movement.Category,
             Quantity = movement.Quantity,
             UnitPrice = movement.UnitPrice,
+            TaxRate = movement.TaxRate,
+            TaxAmount = movement.TaxAmount,
+            LineTotal = movement.LineTotal,
             Description = movement.Description,
             CreatedAt = movement.CreatedAt
         };

@@ -29,6 +29,9 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<CustomerProductPrice> CustomerProductPrices { get; set; }
 
+    public DbSet<Invoice> Invoices { get; set; }
+    public DbSet<InvoiceLine> InvoiceLines { get; set; }
+
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -45,6 +48,8 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<CustomerProductPrice>().HasQueryFilter(cpp => cpp.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductAttribute>().HasQueryFilter(pa => pa.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductAttributeValue>().HasQueryFilter(pav => pav.TenantId == _currentTenantId);
+        modelBuilder.Entity<Invoice>().HasQueryFilter(i => i.TenantId == _currentTenantId);
+        modelBuilder.Entity<InvoiceLine>().HasQueryFilter(il => il.TenantId == _currentTenantId);
 
         modelBuilder.Entity<Product>()
             .HasIndex(p => new { p.TenantId, p.Sku })
@@ -107,6 +112,42 @@ public class ApplicationDbContext : DbContext
             .WithMany()
             .HasForeignKey(sm => sm.CustomerId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        // Fatura silinince kalemleri de silinsin.
+        modelBuilder.Entity<Invoice>()
+            .HasMany(i => i.Lines)
+            .WithOne(l => l.Invoice)
+            .HasForeignKey(l => l.InvoiceId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        // Faturası olan cari silinmeye çalışılırsa engellensin (geçmiş kayıt koruması).
+        modelBuilder.Entity<Invoice>()
+            .HasOne(i => i.Customer)
+            .WithMany()
+            .HasForeignKey(i => i.CustomerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Fatura kalemindeki ürün silinmeye çalışılırsa engellensin.
+        modelBuilder.Entity<InvoiceLine>()
+            .HasOne(l => l.Product)
+            .WithMany()
+            .HasForeignKey(l => l.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // Parasal alanlar için kesinlik.
+        modelBuilder.Entity<Invoice>(b =>
+        {
+            b.Property(i => i.SubTotal).HasPrecision(18, 2);
+            b.Property(i => i.TaxTotal).HasPrecision(18, 2);
+            b.Property(i => i.GrandTotal).HasPrecision(18, 2);
+        });
+        modelBuilder.Entity<InvoiceLine>(b =>
+        {
+            b.Property(l => l.UnitPrice).HasPrecision(18, 2);
+            b.Property(l => l.TaxRate).HasPrecision(18, 2);
+            b.Property(l => l.TaxAmount).HasPrecision(18, 2);
+            b.Property(l => l.LineTotal).HasPrecision(18, 2);
+        });
     }
 
     // Veritabanına kaydetme (Save) tetiklendiğinde araya giriyoruz

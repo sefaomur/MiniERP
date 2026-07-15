@@ -132,6 +132,12 @@ export enum StockMovementType {
   Issue = 2
 }
 
+export enum StockMovementCategory {
+  Purchase = 1,   // Satın Alma
+  Sales = 2,      // Satış
+  Adjustment = 3  // Depo Sayım / Manuel Düzeltme
+}
+
 export interface StockMovement {
   id: string;
   productId: string;
@@ -139,8 +145,12 @@ export interface StockMovement {
   customerId?: string | null;
   customerName?: string | null;
   type: StockMovementType;
+  category: StockMovementCategory;
   quantity: number;
   unitPrice: number;
+  taxRate: number;
+  taxAmount: number;
+  lineTotal: number;
   description?: string | null;
   createdAt: string;
 }
@@ -148,8 +158,62 @@ export interface StockMovement {
 export interface CreateStockMovementDto {
   productId: string;
   customerId?: string | null;
+  category: StockMovementCategory;
   type: StockMovementType;
   quantity: number;
   unitPrice: number;
+  taxRate: number;
   description?: string | null;
+}
+
+export enum InvoiceType {
+  Sales = 1,
+  Purchase = 2
+}
+
+export enum InvoiceStatus {
+  Draft = 1,
+  Issued = 2,
+  Paid = 3
+}
+
+export interface InvoiceLine {
+  id: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  taxRate: number;
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface Invoice {
+  id: string;
+  invoiceNumber: string;
+  customerId: string;
+  customerName: string;
+  type: InvoiceType;
+  status: InvoiceStatus;
+  issueDate: string;
+  subTotal: number;
+  taxTotal: number;
+  grandTotal: number;
+  description?: string | null;
+  createdAt: string;
+  lines: InvoiceLine[];
+}
+
+export interface CreateInvoiceLineDto {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+  taxRate: number;
+}
+
+export interface CreateInvoiceDto {
+  customerId: string;
+  type: InvoiceType;
+  description?: string | null;
+  lines: CreateInvoiceLineDto[];
 }

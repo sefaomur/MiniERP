@@ -18,7 +18,7 @@ public class StockMovementServiceTests
         new(_movementRepo.Object, _productRepo.Object, _unitOfWork.Object);
 
     [Fact]
-    public async Task CreateAsync_Entry_IncreasesStock()
+    public async Task CreateAsync_Purchase_IncreasesStock()
     {
         var productId = Guid.NewGuid();
         var product = new Product { Id = productId, Name = "Test", CurrentStock = 5 };
@@ -30,18 +30,19 @@ public class StockMovementServiceTests
         var result = await service.CreateAsync(new CreateStockMovementDto
         {
             ProductId = productId,
-            Type = StockMovementType.Entry,
+            Category = StockMovementCategory.Purchase,
             Quantity = 3,
             UnitPrice = 100
         });
 
         Assert.Equal(8, product.CurrentStock);
+        Assert.Equal(StockMovementType.Entry, result.Type);
         _movementRepo.Verify(r => r.AddAsync(It.IsAny<StockMovement>()), Times.Once);
         _unitOfWork.Verify(u => u.CommitTransactionAsync(default), Times.Once);
     }
 
     [Fact]
-    public async Task CreateAsync_Issue_InsufficientStock_ThrowsBusinessRuleException()
+    public async Task CreateAsync_Sales_InsufficientStock_ThrowsBusinessRuleException()
     {
         var productId = Guid.NewGuid();
         var product = new Product { Id = productId, Name = "Test", CurrentStock = 2 };
@@ -53,7 +54,8 @@ public class StockMovementServiceTests
         await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateAsync(new CreateStockMovementDto
         {
             ProductId = productId,
-            Type = StockMovementType.Issue,
+            CustomerId = Guid.NewGuid(),
+            Category = StockMovementCategory.Sales,
             Quantity = 5,
             UnitPrice = 50
         }));
@@ -62,7 +64,7 @@ public class StockMovementServiceTests
     }
 
     [Fact]
-    public async Task CreateAsync_Issue_UsesSubmittedUnitPrice()
+    public async Task CreateAsync_Sales_UsesSubmittedUnitPrice()
     {
         var productId = Guid.NewGuid();
         var customerId = Guid.NewGuid();
@@ -81,12 +83,65 @@ public class StockMovementServiceTests
         {
             ProductId = productId,
             CustomerId = customerId,
-            Type = StockMovementType.Issue,
+            Category = StockMovementCategory.Sales,
             Quantity = 1,
             UnitPrice = 120
         });
 
         Assert.NotNull(captured);
         Assert.Equal(120, captured!.UnitPrice);
+        Assert.Equal(StockMovementType.Issue, captured.Type);
+    }
+
+    [Fact]
+    public async Task CreateAsync_CalculatesTaxAndLineTotal()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Test", CurrentStock = 10 };
+
+        _productRepo.Setup(r => r.GetByIdAsync(productId)).ReturnsAsync(product);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        StockMovement? captured = null;
+        _movementRepo.Setup(r => r.AddAsync(It.IsAny<StockMovement>()))
+            .Callback<StockMovement>(m => captured = m)
+            .Returns(Task.CompletedTask);
+
+        var service = CreateService();
+        await service.CreateAsync(new CreateStockMovementDto
+        {
+            ProductId = productId,
+            Category = StockMovementCategory.Purchase,
+            Quantity = 2,
+            UnitPrice = 100,
+            TaxRate = 20
+        });
+
+        // Net: 2 * 100 = 200, Tax: 200 * %20 = 40, Total: 240
+        Assert.NotNull(captured);
+        Assert.Equal(40, captured!.TaxAmount);
+        Assert.Equal(240, captured.LineTotal);
+    }
+
+    [Fact]
+    public async Task CreateAsync_Adjustment_Issue_DecreasesStock()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Test", CurrentStock = 10 };
+
+        _productRepo.Setup(r => r.GetByIdAsync(productId)).ReturnsAsync(product);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        var service = CreateService();
+        await service.CreateAsync(new CreateStockMovementDto
+        {
+            ProductId = productId,
+            Category = StockMovementCategory.Adjustment,
+            Type = StockMovementType.Issue,
+            Quantity = 3,
+            UnitPrice = 0
+        });
+
+        Assert.Equal(7, product.CurrentStock);
     }
 }

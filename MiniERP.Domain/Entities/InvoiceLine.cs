@@ -1,0 +1,23 @@
+using MiniERP.Domain.Common;
+
+namespace MiniERP.Domain.Entities;
+
+public class InvoiceLine : BaseEntity, IMustHaveTenant
+{
+    public string TenantId { get; set; } = string.Empty;
+
+    public Guid InvoiceId { get; set; }
+    public Invoice? Invoice { get; set; }
+
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
+
+    // Fatura anındaki ürün adı (geçmişe dönük tutarlılık için anlık kopya)
+    public string ProductName { get; set; } = string.Empty;
+
+    public int Quantity { get; set; }
+    public decimal UnitPrice { get; set; } // KDV hariç
+    public decimal TaxRate { get; set; }   // Yüzde
+    public decimal TaxAmount { get; set; }
+    public decimal LineTotal { get; set; } // KDV dahil
+}
