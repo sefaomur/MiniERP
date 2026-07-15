@@ -140,13 +140,16 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("ExternalInvoiceNumber")
+                        .HasColumnType("nvarchar(450)");
+
                     b.Property<decimal>("GrandTotal")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("InvoiceNumber")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<DateTime>("IssueDate")
                         .HasColumnType("datetime2");
@@ -164,7 +167,7 @@ namespace MiniERP.Infrastructure.Migrations
 
                     b.Property<string>("TenantId")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<int>("Type")
                         .HasColumnType("int");
@@ -175,6 +178,13 @@ namespace MiniERP.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("TenantId", "InvoiceNumber")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "CustomerId", "ExternalInvoiceNumber")
+                        .IsUnique()
+                        .HasFilter("[ExternalInvoiceNumber] IS NOT NULL");
 
                     b.ToTable("Invoices");
                 });
@@ -205,11 +215,10 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
 
-                    b.Property<decimal>("TaxAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("decimal(18,2)");
+                    b.Property<Guid?>("StockMovementId")
+                        .HasColumnType("uniqueidentifier");
 
-                    b.Property<decimal>("TaxRate")
+                    b.Property<decimal>("TaxAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
@@ -230,7 +239,62 @@ namespace MiniERP.Infrastructure.Migrations
 
                     b.HasIndex("ProductId");
 
+                    b.HasIndex("StockMovementId")
+                        .IsUnique()
+                        .HasFilter("[StockMovementId] IS NOT NULL");
+
                     b.ToTable("InvoiceLines");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.InvoiceLineTax", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("AppliedValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CalculationType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("InvoiceLineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("TaxCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("TaxDefinitionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TaxName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaxDefinitionId");
+
+                    b.HasIndex("InvoiceLineId", "TaxDefinitionId")
+                        .IsUnique();
+
+                    b.ToTable("InvoiceLineTaxes");
                 });
 
             modelBuilder.Entity("MiniERP.Domain.Entities.Product", b =>
@@ -366,6 +430,7 @@ namespace MiniERP.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.Property<decimal>("LineTotal")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<Guid>("ProductId")
@@ -375,9 +440,7 @@ namespace MiniERP.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal>("TaxAmount")
-                        .HasColumnType("decimal(18,2)");
-
-                    b.Property<decimal>("TaxRate")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("TenantId")
@@ -388,6 +451,7 @@ namespace MiniERP.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<DateTime?>("UpdatedAt")
@@ -400,6 +464,105 @@ namespace MiniERP.Infrastructure.Migrations
                     b.HasIndex("ProductId");
 
                     b.ToTable("StockMovements");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.StockMovementTax", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("AppliedValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("CalculationType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("StockMovementId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("TaxAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("TaxCode")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("TaxDefinitionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TaxName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TaxDefinitionId");
+
+                    b.HasIndex("StockMovementId", "TaxDefinitionId")
+                        .IsUnique();
+
+                    b.ToTable("StockMovementTaxes");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.TaxDefinition", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Applicability")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CalculationType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("DefaultValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Code")
+                        .IsUnique();
+
+                    b.ToTable("TaxDefinitions");
                 });
 
             modelBuilder.Entity("MiniERP.Domain.Entities.User", b =>
@@ -486,9 +649,35 @@ namespace MiniERP.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("MiniERP.Domain.Entities.StockMovement", "StockMovement")
+                        .WithMany()
+                        .HasForeignKey("StockMovementId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Invoice");
 
                     b.Navigation("Product");
+
+                    b.Navigation("StockMovement");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.InvoiceLineTax", b =>
+                {
+                    b.HasOne("MiniERP.Domain.Entities.InvoiceLine", "InvoiceLine")
+                        .WithMany("Taxes")
+                        .HasForeignKey("InvoiceLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MiniERP.Domain.Entities.TaxDefinition", "TaxDefinition")
+                        .WithMany()
+                        .HasForeignKey("TaxDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("InvoiceLine");
+
+                    b.Navigation("TaxDefinition");
                 });
 
             modelBuilder.Entity("MiniERP.Domain.Entities.Product", b =>
@@ -546,6 +735,25 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("MiniERP.Domain.Entities.StockMovementTax", b =>
+                {
+                    b.HasOne("MiniERP.Domain.Entities.StockMovement", "StockMovement")
+                        .WithMany("Taxes")
+                        .HasForeignKey("StockMovementId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MiniERP.Domain.Entities.TaxDefinition", "TaxDefinition")
+                        .WithMany()
+                        .HasForeignKey("TaxDefinitionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("StockMovement");
+
+                    b.Navigation("TaxDefinition");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.Entities.Category", b =>
                 {
                     b.Navigation("Products");
@@ -556,11 +764,21 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Navigation("Lines");
                 });
 
+            modelBuilder.Entity("MiniERP.Domain.Entities.InvoiceLine", b =>
+                {
+                    b.Navigation("Taxes");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.Entities.Product", b =>
                 {
                     b.Navigation("AttributeValues");
 
                     b.Navigation("Variants");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.StockMovement", b =>
+                {
+                    b.Navigation("Taxes");
                 });
 #pragma warning restore 612, 618
         }

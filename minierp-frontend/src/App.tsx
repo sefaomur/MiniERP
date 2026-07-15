@@ -11,6 +11,7 @@ import { ProductMovements } from './pages/ProductMovements';
 import { Invoices } from './pages/Invoices';
 import { CategoryList } from './pages/CategoryList';
 import { ProductAttributeList } from './pages/ProductAttributeList';
+import { TaxDefinitionList } from './pages/TaxDefinitionList';
 import { Login } from './pages/Login';
 
 // 2. REACT QUERY MERKEZİNİ OLUŞTURUYORUZ
@@ -40,6 +41,7 @@ function App() {
             <Route path="/invoices" element={<Invoices />} />
             <Route path="/categories" element={<CategoryList />} />
             <Route path="/attributes" element={<ProductAttributeList />} />
+            <Route path="/taxes" element={<TaxDefinitionList />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

@@ -138,6 +138,52 @@ export enum StockMovementCategory {
   Adjustment = 3  // Depo Sayım / Manuel Düzeltme
 }
 
+export enum TaxCalculationType {
+  Percentage = 1,
+  FixedAmount = 2
+}
+
+export enum TaxApplicability {
+  Purchase = 1,
+  Sales = 2,
+  Both = 3
+}
+
+export interface TaxDefinition {
+  id: string;
+  name: string;
+  code: string;
+  calculationType: TaxCalculationType;
+  defaultValue: number;
+  applicability: TaxApplicability;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface TaxDefinitionInput {
+  name: string;
+  code: string;
+  calculationType: TaxCalculationType;
+  defaultValue: number;
+  applicability: TaxApplicability;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface AppliedTax {
+  taxDefinitionId: string;
+  taxName: string;
+  taxCode: string;
+  calculationType: TaxCalculationType;
+  appliedValue: number;
+  taxAmount: number;
+}
+
+export interface SelectedTax {
+  taxDefinitionId: string;
+  value: number;
+}
+
 export interface StockMovement {
   id: string;
   productId: string;
@@ -148,7 +194,7 @@ export interface StockMovement {
   category: StockMovementCategory;
   quantity: number;
   unitPrice: number;
-  taxRate: number;
+  taxes: AppliedTax[];
   taxAmount: number;
   lineTotal: number;
   description?: string | null;
@@ -162,7 +208,8 @@ export interface CreateStockMovementDto {
   type: StockMovementType;
   quantity: number;
   unitPrice: number;
-  taxRate: number;
+  taxes: SelectedTax[];
+  supplierInvoiceNumber?: string | null;
   description?: string | null;
 }
 
@@ -179,11 +226,12 @@ export enum InvoiceStatus {
 
 export interface InvoiceLine {
   id: string;
+  stockMovementId?: string | null;
   productId: string;
   productName: string;
   quantity: number;
   unitPrice: number;
-  taxRate: number;
+  taxes: AppliedTax[];
   taxAmount: number;
   lineTotal: number;
 }
@@ -191,6 +239,7 @@ export interface InvoiceLine {
 export interface Invoice {
   id: string;
   invoiceNumber: string;
+  externalInvoiceNumber?: string | null;
   customerId: string;
   customerName: string;
   type: InvoiceType;
@@ -208,12 +257,13 @@ export interface CreateInvoiceLineDto {
   productId: string;
   quantity: number;
   unitPrice: number;
-  taxRate: number;
+  taxes: SelectedTax[];
 }
 
 export interface CreateInvoiceDto {
   customerId: string;
   type: InvoiceType;
+  externalInvoiceNumber?: string | null;
   description?: string | null;
   lines: CreateInvoiceLineDto[];
 }

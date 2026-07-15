@@ -31,6 +31,9 @@ public class ApplicationDbContext : DbContext
 
     public DbSet<Invoice> Invoices { get; set; }
     public DbSet<InvoiceLine> InvoiceLines { get; set; }
+    public DbSet<TaxDefinition> TaxDefinitions { get; set; }
+    public DbSet<StockMovementTax> StockMovementTaxes { get; set; }
+    public DbSet<InvoiceLineTax> InvoiceLineTaxes { get; set; }
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -50,6 +53,9 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<ProductAttributeValue>().HasQueryFilter(pav => pav.TenantId == _currentTenantId);
         modelBuilder.Entity<Invoice>().HasQueryFilter(i => i.TenantId == _currentTenantId);
         modelBuilder.Entity<InvoiceLine>().HasQueryFilter(il => il.TenantId == _currentTenantId);
+        modelBuilder.Entity<TaxDefinition>().HasQueryFilter(t => t.TenantId == _currentTenantId);
+        modelBuilder.Entity<StockMovementTax>().HasQueryFilter(t => t.TenantId == _currentTenantId);
+        modelBuilder.Entity<InvoiceLineTax>().HasQueryFilter(t => t.TenantId == _currentTenantId);
 
         modelBuilder.Entity<Product>()
             .HasIndex(p => new { p.TenantId, p.Sku })
@@ -57,6 +63,32 @@ public class ApplicationDbContext : DbContext
 
         modelBuilder.Entity<User>()
             .HasIndex(u => new { u.TenantId, u.Email })
+            .IsUnique();
+
+        modelBuilder.Entity<Invoice>()
+            .HasIndex(i => new { i.TenantId, i.InvoiceNumber })
+            .IsUnique();
+
+        modelBuilder.Entity<Invoice>()
+            .HasIndex(i => new { i.TenantId, i.CustomerId, i.ExternalInvoiceNumber })
+            .IsUnique()
+            .HasFilter("[ExternalInvoiceNumber] IS NOT NULL");
+
+        modelBuilder.Entity<InvoiceLine>()
+            .HasIndex(l => l.StockMovementId)
+            .IsUnique()
+            .HasFilter("[StockMovementId] IS NOT NULL");
+
+        modelBuilder.Entity<TaxDefinition>()
+            .HasIndex(t => new { t.TenantId, t.Code })
+            .IsUnique();
+
+        modelBuilder.Entity<StockMovementTax>()
+            .HasIndex(t => new { t.StockMovementId, t.TaxDefinitionId })
+            .IsUnique();
+
+        modelBuilder.Entity<InvoiceLineTax>()
+            .HasIndex(t => new { t.InvoiceLineId, t.TaxDefinitionId })
             .IsUnique();
 
         modelBuilder.Entity<Product>()
@@ -134,6 +166,37 @@ public class ApplicationDbContext : DbContext
             .HasForeignKey(l => l.ProductId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Kaynak stok hareketi silinirse fatura kalemi finansal kayıt olarak kalır.
+        modelBuilder.Entity<InvoiceLine>()
+            .HasOne(l => l.StockMovement)
+            .WithMany()
+            .HasForeignKey(l => l.StockMovementId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<StockMovement>()
+            .HasMany(m => m.Taxes)
+            .WithOne(t => t.StockMovement)
+            .HasForeignKey(t => t.StockMovementId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<StockMovementTax>()
+            .HasOne(t => t.TaxDefinition)
+            .WithMany()
+            .HasForeignKey(t => t.TaxDefinitionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<InvoiceLine>()
+            .HasMany(l => l.Taxes)
+            .WithOne(t => t.InvoiceLine)
+            .HasForeignKey(t => t.InvoiceLineId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<InvoiceLineTax>()
+            .HasOne(t => t.TaxDefinition)
+            .WithMany()
+            .HasForeignKey(t => t.TaxDefinitionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         // Parasal alanlar için kesinlik.
         modelBuilder.Entity<Invoice>(b =>
         {
@@ -144,9 +207,26 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<InvoiceLine>(b =>
         {
             b.Property(l => l.UnitPrice).HasPrecision(18, 2);
-            b.Property(l => l.TaxRate).HasPrecision(18, 2);
             b.Property(l => l.TaxAmount).HasPrecision(18, 2);
             b.Property(l => l.LineTotal).HasPrecision(18, 2);
+        });
+        modelBuilder.Entity<StockMovement>(b =>
+        {
+            b.Property(m => m.UnitPrice).HasPrecision(18, 2);
+            b.Property(m => m.TaxAmount).HasPrecision(18, 2);
+            b.Property(m => m.LineTotal).HasPrecision(18, 2);
+        });
+        modelBuilder.Entity<TaxDefinition>()
+            .Property(t => t.DefaultValue).HasPrecision(18, 2);
+        modelBuilder.Entity<StockMovementTax>(b =>
+        {
+            b.Property(t => t.AppliedValue).HasPrecision(18, 2);
+            b.Property(t => t.TaxAmount).HasPrecision(18, 2);
+        });
+        modelBuilder.Entity<InvoiceLineTax>(b =>
+        {
+            b.Property(t => t.AppliedValue).HasPrecision(18, 2);
+            b.Property(t => t.TaxAmount).HasPrecision(18, 2);
         });
     }
 

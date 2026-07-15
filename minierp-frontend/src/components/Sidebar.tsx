@@ -11,7 +11,8 @@ import {
   ShoppingCart,
   Receipt,
   ClipboardCheck,
-  FileText
+  FileText,
+  BadgePercent
 } from 'lucide-react';
 
 export const Sidebar = () => {
@@ -43,6 +44,7 @@ export const Sidebar = () => {
     { path: '/invoices', icon: <FileText size={20} />, label: 'Faturalandırma' },
     { path: '/categories', icon: <FolderTree size={20} />, label: 'Kategoriler' },
     { path: '/attributes', icon: <Tags size={20} />, label: 'Ürün Özellikleri' },
+    { path: '/taxes', icon: <BadgePercent size={20} />, label: 'Vergi Tanımları' },
   ];
 
   return (

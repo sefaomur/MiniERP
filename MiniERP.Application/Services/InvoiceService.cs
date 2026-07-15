@@ -1,6 +1,8 @@
+using MiniERP.Application.Common;
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Invoice;
+using MiniERP.Application.DTOs.TaxDefinition;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
 using MiniERP.Domain.Enums;
@@ -12,15 +14,18 @@ public class InvoiceService : IInvoiceService
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly IProductRepository _productRepository;
     private readonly ICustomerRepository _customerRepository;
+    private readonly ITaxDefinitionRepository _taxDefinitionRepository;
 
     public InvoiceService(
         IInvoiceRepository invoiceRepository,
         IProductRepository productRepository,
-        ICustomerRepository customerRepository)
+        ICustomerRepository customerRepository,
+        ITaxDefinitionRepository taxDefinitionRepository)
     {
         _invoiceRepository = invoiceRepository;
         _productRepository = productRepository;
         _customerRepository = customerRepository;
+        _taxDefinitionRepository = taxDefinitionRepository;
     }
 
     public async Task<IEnumerable<InvoiceDto>> GetAllAsync()
@@ -44,6 +49,13 @@ public class InvoiceService : IInvoiceService
         if (customer == null)
             throw new NotFoundException("Cari bulunamadı.");
 
+        if (dto.Type == InvoiceType.Purchase)
+        {
+            var externalNumber = dto.ExternalInvoiceNumber!.Trim();
+            if (await _invoiceRepository.ExternalNumberExistsAsync(dto.CustomerId, externalNumber))
+                throw new ConflictException("Bu tedarikçi fatura numarası daha önce kaydedilmiş.");
+        }
+
         var invoice = new Invoice
         {
             CustomerId = dto.CustomerId,
@@ -51,7 +63,10 @@ public class InvoiceService : IInvoiceService
             Status = InvoiceStatus.Issued,
             IssueDate = DateTime.UtcNow,
             Description = dto.Description,
-            InvoiceNumber = await GenerateInvoiceNumberAsync()
+            ExternalInvoiceNumber = dto.Type == InvoiceType.Purchase
+                ? dto.ExternalInvoiceNumber?.Trim()
+                : null,
+            InvoiceNumber = await GenerateInvoiceNumberAsync(dto.Type)
         };
 
         foreach (var lineDto in dto.Lines)
@@ -61,7 +76,18 @@ public class InvoiceService : IInvoiceService
                 throw new NotFoundException($"Ürün bulunamadı: {lineDto.ProductId}");
 
             var net = lineDto.Quantity * lineDto.UnitPrice;
-            var tax = net * lineDto.TaxRate / 100m;
+            var applicability = dto.Type == InvoiceType.Purchase
+                ? TaxApplicability.Purchase
+                : TaxApplicability.Sales;
+            var taxes = lineDto.Taxes.Count == 0
+                ? new List<CalculatedTax>()
+                : TaxCalculationHelper.Calculate(
+                    net,
+                    lineDto.Taxes,
+                    await _taxDefinitionRepository.GetByIdsAsync(
+                        lineDto.Taxes.Select(t => t.TaxDefinitionId).Distinct()),
+                    applicability);
+            var tax = taxes.Sum(t => t.TaxAmount);
 
             invoice.Lines.Add(new InvoiceLine
             {
@@ -69,9 +95,17 @@ public class InvoiceService : IInvoiceService
                 ProductName = product.Name,
                 Quantity = lineDto.Quantity,
                 UnitPrice = lineDto.UnitPrice,
-                TaxRate = lineDto.TaxRate,
                 TaxAmount = tax,
-                LineTotal = net + tax
+                LineTotal = net + tax,
+                Taxes = taxes.Select(t => new InvoiceLineTax
+                {
+                    TaxDefinitionId = t.Definition.Id,
+                    TaxName = t.Definition.Name,
+                    TaxCode = t.Definition.Code,
+                    CalculationType = t.Definition.CalculationType,
+                    AppliedValue = t.AppliedValue,
+                    TaxAmount = t.TaxAmount
+                }).ToList()
             });
         }
 
@@ -107,16 +141,18 @@ public class InvoiceService : IInvoiceService
         await _invoiceRepository.SaveChangesAsync();
     }
 
-    private async Task<string> GenerateInvoiceNumberAsync()
+    private async Task<string> GenerateInvoiceNumberAsync(InvoiceType type)
     {
         var count = await _invoiceRepository.CountAsync();
-        return $"INV-{DateTime.UtcNow:yyyy}-{count + 1:D4}";
+        var prefix = type == InvoiceType.Sales ? "SAT" : "ALS";
+        return $"{prefix}-{DateTime.UtcNow:yyyy}-{count + 1:D4}";
     }
 
     private static InvoiceDto MapToDto(Invoice i) => new()
     {
         Id = i.Id,
         InvoiceNumber = i.InvoiceNumber,
+        ExternalInvoiceNumber = i.ExternalInvoiceNumber,
         CustomerId = i.CustomerId,
         CustomerName = i.Customer?.Name ?? "Bilinmiyor",
         Type = i.Type,
@@ -130,11 +166,20 @@ public class InvoiceService : IInvoiceService
         Lines = i.Lines.Select(l => new InvoiceLineDto
         {
             Id = l.Id,
+            StockMovementId = l.StockMovementId,
             ProductId = l.ProductId,
             ProductName = l.ProductName,
             Quantity = l.Quantity,
             UnitPrice = l.UnitPrice,
-            TaxRate = l.TaxRate,
+            Taxes = l.Taxes.Select(t => new AppliedTaxDto
+            {
+                TaxDefinitionId = t.TaxDefinitionId,
+                TaxName = t.TaxName,
+                TaxCode = t.TaxCode,
+                CalculationType = t.CalculationType,
+                AppliedValue = t.AppliedValue,
+                TaxAmount = t.TaxAmount
+            }).ToList(),
             TaxAmount = l.TaxAmount,
             LineTotal = l.LineTotal
         }).ToList()

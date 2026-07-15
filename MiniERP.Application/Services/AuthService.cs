@@ -8,17 +8,23 @@ using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Auth;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
+using MiniERP.Domain.Enums;
 
 namespace MiniERP.Application.Services;
 
 public class AuthService : IAuthService
 {
     private readonly IUserRepository _userRepository;
+    private readonly ITaxDefinitionRepository _taxDefinitionRepository;
     private readonly IConfiguration _configuration;
 
-    public AuthService(IUserRepository userRepository, IConfiguration configuration)
+    public AuthService(
+        IUserRepository userRepository,
+        ITaxDefinitionRepository taxDefinitionRepository,
+        IConfiguration configuration)
     {
         _userRepository = userRepository;
+        _taxDefinitionRepository = taxDefinitionRepository;
         _configuration = configuration;
     }
 
@@ -38,6 +44,17 @@ public class AuthService : IAuthService
         };
 
         await _userRepository.AddAsync(user);
+        await _taxDefinitionRepository.AddAsync(new TaxDefinition
+        {
+            TenantId = user.TenantId,
+            Name = "KDV",
+            Code = "KDV",
+            CalculationType = TaxCalculationType.Percentage,
+            DefaultValue = 20,
+            Applicability = TaxApplicability.Both,
+            IsDefault = true,
+            IsActive = true
+        });
         await _userRepository.SaveChangesAsync();
 
         return GenerateToken(user);

@@ -3,9 +3,11 @@ import { Modal } from './Modal';
 import { useProducts } from '../hooks/useProducts';
 import { useCustomers } from '../hooks/useCustomers';
 import { useCustomerPrices } from '../hooks/useCustomerPrices';
+import { useTaxDefinitions } from '../hooks/useTaxDefinitions';
 import { useCreateStockMovement } from '../hooks/useStockMovements';
 import { getErrorMessage } from '../services/api';
-import { StockMovementCategory, StockMovementType } from '../types';
+import { StockMovementCategory, StockMovementType, TaxApplicability, TaxCalculationType } from '../types';
+import { TaxSelector } from './TaxSelector';
 
 interface MovementFormModalProps {
   isOpen: boolean;
@@ -14,12 +16,11 @@ interface MovementFormModalProps {
   title: string;
 }
 
-const DEFAULT_TAX_RATE = 20;
-
 export const MovementFormModal = ({ isOpen, onClose, category, title }: MovementFormModalProps) => {
   const { data: products } = useProducts();
   const { data: customers } = useCustomers();
   const { data: customerPrices } = useCustomerPrices();
+  const { data: taxDefinitions = [] } = useTaxDefinitions();
   const createMutation = useCreateStockMovement();
 
   const isPurchase = category === StockMovementCategory.Purchase;
@@ -33,7 +34,8 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
     type: StockMovementType.Issue, // yalnızca sayım/düzeltmede kullanılır
     quantity: 1,
     unitPrice: 0,
-    taxRate: DEFAULT_TAX_RATE,
+    taxes: [] as { taxDefinitionId: string; value: number }[],
+    supplierInvoiceNumber: '',
     description: '',
   });
 
@@ -45,7 +47,8 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
       type: StockMovementType.Issue,
       quantity: 1,
       unitPrice: 0,
-      taxRate: DEFAULT_TAX_RATE,
+      taxes: [],
+      supplierInvoiceNumber: '',
       description: '',
     });
 
@@ -84,7 +87,13 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
   }, [isAdjustment, selectedProduct?.id, specialPriceEntry?.specialPrice]);
 
   const netTotal = formData.quantity * formData.unitPrice;
-  const taxAmount = (netTotal * formData.taxRate) / 100;
+  const taxAmount = formData.taxes.reduce((total, selectedTax) => {
+    const definition = taxDefinitions.find(t => t.id === selectedTax.taxDefinitionId);
+    if (!definition) return total;
+    return total + (definition.calculationType === TaxCalculationType.Percentage
+      ? netTotal * selectedTax.value / 100
+      : selectedTax.value);
+  }, 0);
   const grandTotal = netTotal + taxAmount;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -92,6 +101,10 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
 
     if (!finalProductId) return alert('Lütfen işlem yapılacak ürünü/varyantı seçiniz!');
     if (isSales && !formData.customerId) return alert('Satış için müşteri seçiniz!');
+    if (isPurchase && !formData.customerId) return alert('Satın alma için tedarikçi seçiniz!');
+    if (isPurchase && !formData.supplierInvoiceNumber.trim()) {
+      return alert('Tedarikçinin kestiği fatura numarasını giriniz!');
+    }
 
     createMutation.mutate(
       {
@@ -101,7 +114,8 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
         type: isAdjustment ? formData.type : StockMovementType.Entry,
         quantity: formData.quantity,
         unitPrice: formData.unitPrice,
-        taxRate: formData.taxRate,
+        taxes: isAdjustment ? [] : formData.taxes,
+        supplierInvoiceNumber: isPurchase ? formData.supplierInvoiceNumber.trim() : null,
         description: formData.description,
       },
       {
@@ -118,7 +132,7 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
         {!isAdjustment && (
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
-              {isPurchase ? 'Tedarikçi' : 'Müşteri'} {isSales && <span className="text-red-500">*</span>}
+              {isPurchase ? 'Tedarikçi' : 'Müşteri'} <span className="text-red-500">*</span>
             </label>
             <select
               className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
@@ -130,6 +144,23 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
+          </div>
+        )}
+
+        {isPurchase && (
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Tedarikçi Fatura No <span className="text-red-500">*</span>
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={100}
+              placeholder="Tedarikçinin düzenlediği fatura numarası"
+              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              value={formData.supplierInvoiceNumber}
+              onChange={e => setFormData({ ...formData, supplierInvoiceNumber: e.target.value })}
+            />
           </div>
         )}
 
@@ -203,25 +234,23 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">KDV Oranı (%)</label>
-            <input
-              type="number" step="1" min="0" max="100" required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
-              value={formData.taxRate}
-              onChange={e => setFormData({ ...formData, taxRate: parseFloat(e.target.value) })}
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Açıklama / Belge No</label>
-            <input
-              type="text" placeholder="Örn: FAT-2026-001"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
-              value={formData.description}
-              onChange={e => setFormData({ ...formData, description: e.target.value })}
-            />
-          </div>
+        {!isAdjustment && (
+          <TaxSelector
+            definitions={taxDefinitions}
+            applicability={isPurchase ? TaxApplicability.Purchase : TaxApplicability.Sales}
+            selected={formData.taxes}
+            onChange={taxes => setFormData(prev => ({ ...prev, taxes }))}
+          />
+        )}
+
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Açıklama / Belge No</label>
+          <input
+            type="text" placeholder="Örn: FAT-2026-001"
+            className="w-full border border-slate-300 rounded-lg px-3 py-2"
+            value={formData.description}
+            onChange={e => setFormData({ ...formData, description: e.target.value })}
+          />
         </div>
 
         {/* Tutar özeti */}
@@ -231,7 +260,7 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
             <span>₺{netTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
           </div>
           <div className="flex justify-between text-slate-600">
-            <span>KDV (%{formData.taxRate})</span>
+            <span>Toplam Vergi</span>
             <span>₺{taxAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
           </div>
           <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1">

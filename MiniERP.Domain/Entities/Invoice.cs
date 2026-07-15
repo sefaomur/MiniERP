@@ -7,7 +7,10 @@ public class Invoice : BaseEntity, IMustHaveTenant
 {
     public string TenantId { get; set; } = string.Empty;
 
+    // Sistem içi benzersiz fatura referansı.
     public string InvoiceNumber { get; set; } = string.Empty;
+    // Alış faturalarında tedarikçinin belge numarası; satış faturalarında boştur.
+    public string? ExternalInvoiceNumber { get; set; }
 
     public Guid CustomerId { get; set; }
     public Customer? Customer { get; set; }

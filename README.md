@@ -7,7 +7,9 @@ MiniERP, çok kiracılı (Multi-Tenant) mimari standartlarına uygun, Clean Arch
 * **Veri İzolasyonu:** Her işletme kayıt sırasında benzersiz bir `TenantId` alır. Tenant bilgisi JWT claim'inden okunur; EF Core Global Query Filters ile veritabanı seviyesinde izolasyon sağlanır.
 * **Dashboard:** Toplam stok değeri, kritik stok uyarıları ve haftalık satış grafiği gibi KPI'lar sunar.
 * **Stok Yönetimi:** Ana ürün / varyant yapısı, dinamik ürün özellikleri (EAV) ve kategori bazlı ürün yönetimi.
-* **Stok Hareketleri:** Giriş/çıkış kayıtları stok miktarını atomik transaction ile günceller. Cari ve ürün seçildiğinde cariye özel fiyat varsa birim fiyat alanına varsayılan olarak yazılır; kullanıcı isterse değiştirebilir.
+* **Satın Alma, Satış ve Depo Sayım:** İşlemler ayrı ekranlarda yürütülür; ürün hareketleri birleşik geçmiş ekranından izlenir.
+* **Çoklu Vergi Yönetimi:** KDV, ÖTV ve sabit tutarlı vergiler tenant bazında tanımlanabilir. Varsayılan değerler işlem formuna otomatik gelir ve işlem özelinde değiştirilebilir.
+* **Otomatik Faturalandırma:** Satış hareketleri satış faturası, satın alma hareketleri tedarikçi fatura numarasıyla alış faturası oluşturur; stok ve fatura aynı transaction içinde kaydedilir.
 * **Cari Yönetimi:** Müşteri ve tedarikçi kayıtları; cariye özel ürün fiyatları tanımlanabilir.
 * **Kategori & Ürün Özellikleri:** Master data yönetimi frontend üzerinden yapılabilir (Admin rolü gerekir).
 * **Hata Yönetimi:** Özel exception sınıfları ve global middleware ile RFC 7807 uyumlu API hata yanıtları.
@@ -68,7 +70,9 @@ dotnet test MiniERP.Tests/MiniERP.Tests.csproj
 3. **Kategoriler** ve **Ürün Özellikleri** sayfalarından master data tanımlayın.
 4. **Stok Yönetimi** üzerinden ürün ve varyantları ekleyin.
 5. **Cari Yönetimi** üzerinden cari ve isteğe bağlı özel fiyatları tanımlayın.
-6. **Stok Hareketleri** üzerinden giriş/çıkış işlemlerini kaydedin.
+6. **Vergi Tanımları** üzerinden kullanılacak vergileri ve varsayılan değerlerini belirleyin.
+7. **Satın Alma**, **Satış** veya **Depo Sayım** ekranından işlemleri kaydedin.
+8. Oluşan kayıtları **Ürün Hareketleri** ve **Faturalandırma** ekranlarından izleyin.
 
 ## Proje Yapısı
 

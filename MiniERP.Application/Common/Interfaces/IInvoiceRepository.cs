@@ -8,5 +8,6 @@ public interface IInvoiceRepository
     Task AddAsync(Invoice invoice);
     void Delete(Invoice invoice);
     Task<int> CountAsync();
+    Task<bool> ExternalNumberExistsAsync(Guid customerId, string externalInvoiceNumber);
     Task<bool> SaveChangesAsync();
 }

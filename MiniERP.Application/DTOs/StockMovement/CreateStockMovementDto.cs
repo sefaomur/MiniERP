@@ -1,4 +1,5 @@
 using MiniERP.Domain.Enums;
+using MiniERP.Application.DTOs.TaxDefinition;
 
 namespace MiniERP.Application.DTOs.StockMovement;
 
@@ -15,6 +16,7 @@ public class CreateStockMovementDto
 
     public int Quantity { get; set; }
     public decimal UnitPrice { get; set; } // KDV hariç birim fiyat
-    public decimal TaxRate { get; set; }   // Yüzde KDV oranı (örn. 20 = %20)
+    public List<SelectedTaxDto> Taxes { get; set; } = new();
+    public string? SupplierInvoiceNumber { get; set; } // Yalnızca satın almada tedarikçinin fatura no'su
     public string? Description { get; set; }
 }

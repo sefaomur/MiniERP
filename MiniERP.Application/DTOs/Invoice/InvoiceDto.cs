@@ -1,4 +1,5 @@
 using MiniERP.Domain.Enums;
+using MiniERP.Application.DTOs.TaxDefinition;
 
 namespace MiniERP.Application.DTOs.Invoice;
 
@@ -6,6 +7,7 @@ public class InvoiceDto
 {
     public Guid Id { get; set; }
     public string InvoiceNumber { get; set; } = string.Empty;
+    public string? ExternalInvoiceNumber { get; set; }
     public Guid CustomerId { get; set; }
     public string CustomerName { get; set; } = string.Empty;
     public InvoiceType Type { get; set; }
@@ -22,11 +24,12 @@ public class InvoiceDto
 public class InvoiceLineDto
 {
     public Guid Id { get; set; }
+    public Guid? StockMovementId { get; set; }
     public Guid ProductId { get; set; }
     public string ProductName { get; set; } = string.Empty;
     public int Quantity { get; set; }
     public decimal UnitPrice { get; set; }
-    public decimal TaxRate { get; set; }
+    public List<AppliedTaxDto> Taxes { get; set; } = new();
     public decimal TaxAmount { get; set; }
     public decimal LineTotal { get; set; }
 }

@@ -22,9 +22,9 @@ public class StockMovement : BaseEntity, IMustHaveTenant
     public decimal UnitPrice { get; set; } // KDV hariç birim fiyat (Geçmişe dönük raporlama için çok önemli!)
 
     // 4. Vergilendirme (KDV hariç UnitPrice üzerinden hesaplanır)
-    public decimal TaxRate { get; set; } // Yüzde olarak KDV oranı (örn. 20 = %20)
     public decimal TaxAmount { get; set; } // Hesaplanan toplam vergi tutarı
     public decimal LineTotal { get; set; } // KDV dahil satır toplamı
 
     public string? Description { get; set; } // İrsaliye no, notlar vs.
+    public ICollection<StockMovementTax> Taxes { get; set; } = new List<StockMovementTax>();
 }

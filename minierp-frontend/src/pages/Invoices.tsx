@@ -3,9 +3,11 @@ import { Plus, Trash2, Calendar, CheckCircle2, FileText } from 'lucide-react';
 import { useInvoices, useCreateInvoice, useUpdateInvoiceStatus, useDeleteInvoice } from '../hooks/useInvoices';
 import { useProducts } from '../hooks/useProducts';
 import { useCustomers } from '../hooks/useCustomers';
+import { useTaxDefinitions } from '../hooks/useTaxDefinitions';
 import { Modal } from '../components/Modal';
+import { TaxSelector } from '../components/TaxSelector';
 import { getErrorMessage } from '../services/api';
-import { InvoiceType, InvoiceStatus } from '../types';
+import { InvoiceType, InvoiceStatus, TaxApplicability, TaxCalculationType } from '../types';
 import type { CreateInvoiceLineDto } from '../types';
 
 const statusLabels: Record<InvoiceStatus, { text: string; className: string }> = {
@@ -14,12 +16,13 @@ const statusLabels: Record<InvoiceStatus, { text: string; className: string }> =
   [InvoiceStatus.Paid]: { text: 'Ödendi', className: 'bg-emerald-50 text-emerald-700' },
 };
 
-const emptyLine: CreateInvoiceLineDto = { productId: '', quantity: 1, unitPrice: 0, taxRate: 20 };
+const emptyLine: CreateInvoiceLineDto = { productId: '', quantity: 1, unitPrice: 0, taxes: [] };
 
 export const Invoices = () => {
   const { data: invoices, isLoading, isError } = useInvoices();
   const { data: products } = useProducts();
   const { data: customers } = useCustomers();
+  const { data: taxDefinitions = [] } = useTaxDefinitions();
   const createMutation = useCreateInvoice();
   const statusMutation = useUpdateInvoiceStatus();
   const deleteMutation = useDeleteInvoice();
@@ -27,8 +30,9 @@ export const Invoices = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [type, setType] = useState<InvoiceType>(InvoiceType.Sales);
   const [customerId, setCustomerId] = useState('');
+  const [externalInvoiceNumber, setExternalInvoiceNumber] = useState('');
   const [description, setDescription] = useState('');
-  const [lines, setLines] = useState<CreateInvoiceLineDto[]>([{ ...emptyLine }]);
+  const [lines, setLines] = useState<CreateInvoiceLineDto[]>([{ ...emptyLine, taxes: [] }]);
 
   const filteredCustomers = useMemo(() => {
     const wanted = type === InvoiceType.Sales ? 1 : 2;
@@ -40,16 +44,23 @@ export const Invoices = () => {
     for (const l of lines) {
       const net = l.quantity * l.unitPrice;
       sub += net;
-      tax += (net * l.taxRate) / 100;
+      tax += l.taxes.reduce((lineTax, selected) => {
+        const definition = taxDefinitions.find(t => t.id === selected.taxDefinitionId);
+        if (!definition) return lineTax;
+        return lineTax + (definition.calculationType === TaxCalculationType.Percentage
+          ? net * selected.value / 100
+          : selected.value);
+      }, 0);
     }
     return { sub, tax, grand: sub + tax };
-  }, [lines]);
+  }, [lines, taxDefinitions]);
 
   const resetForm = () => {
     setType(InvoiceType.Sales);
     setCustomerId('');
+    setExternalInvoiceNumber('');
     setDescription('');
-    setLines([{ ...emptyLine }]);
+    setLines([{ ...emptyLine, taxes: [] }]);
   };
 
   const handleClose = () => {
@@ -68,17 +79,29 @@ export const Invoices = () => {
     }));
   };
 
-  const addLine = () => setLines(prev => [...prev, { ...emptyLine }]);
+  const updateLineTaxes = (index: number, taxes: CreateInvoiceLineDto['taxes']) =>
+    setLines(prev => prev.map((line, i) => i === index ? { ...line, taxes } : line));
+
+  const addLine = () => setLines(prev => [...prev, { ...emptyLine, taxes: [] }]);
   const removeLine = (index: number) => setLines(prev => prev.filter((_, i) => i !== index));
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerId) return alert('Lütfen cari seçiniz!');
+    if (type === InvoiceType.Purchase && !externalInvoiceNumber.trim()) {
+      return alert('Tedarikçi fatura numarasını giriniz!');
+    }
     const validLines = lines.filter(l => l.productId && l.quantity > 0);
     if (validLines.length === 0) return alert('En az bir geçerli fatura kalemi ekleyiniz!');
 
     createMutation.mutate(
-      { customerId, type, description, lines: validLines },
+      {
+        customerId,
+        type,
+        externalInvoiceNumber: type === InvoiceType.Purchase ? externalInvoiceNumber.trim() : null,
+        description,
+        lines: validLines
+      },
       {
         onSuccess: () => handleClose(),
         onError: err => alert(getErrorMessage(err, 'Fatura oluşturulurken bir hata oluştu.')),
@@ -131,7 +154,12 @@ export const Invoices = () => {
                 const st = statusLabels[inv.status];
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50 transition">
-                    <td className="p-4 font-mono font-medium text-slate-800 flex items-center gap-2"><FileText size={16} className="text-slate-400" />{inv.invoiceNumber}</td>
+                    <td className="p-4 font-mono font-medium text-slate-800">
+                      <span className="flex items-center gap-2"><FileText size={16} className="text-slate-400" />{inv.invoiceNumber}</span>
+                      {inv.externalInvoiceNumber && (
+                        <span className="block text-xs text-slate-500 mt-1">Tedarikçi: {inv.externalInvoiceNumber}</span>
+                      )}
+                    </td>
                     <td className="p-4 text-slate-500"><span className="flex items-center gap-1"><Calendar size={14} /> {new Date(inv.issueDate).toLocaleDateString('tr-TR')}</span></td>
                     <td className="p-4">
                       <span className={`px-2 py-1 rounded-md text-xs font-semibold ${inv.type === InvoiceType.Sales ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}`}>
@@ -172,7 +200,11 @@ export const Invoices = () => {
               <select
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
                 value={type}
-                onChange={e => { setType(parseInt(e.target.value)); setCustomerId(''); }}
+                onChange={e => {
+                  setType(parseInt(e.target.value));
+                  setCustomerId('');
+                  setLines(prev => prev.map(line => ({ ...line, taxes: [] })));
+                }}
               >
                 <option value={InvoiceType.Sales}>Satış Faturası (Müşteri)</option>
                 <option value={InvoiceType.Purchase}>Alış Faturası (Tedarikçi)</option>
@@ -191,6 +223,22 @@ export const Invoices = () => {
             </div>
           </div>
 
+          {type === InvoiceType.Purchase && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Tedarikçi Fatura No <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                maxLength={100}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                value={externalInvoiceNumber}
+                onChange={e => setExternalInvoiceNumber(e.target.value)}
+              />
+            </div>
+          )}
+
           <div className="border-t border-slate-200 pt-3">
             <div className="flex justify-between items-center mb-2">
               <label className="block text-sm font-bold text-slate-700">Fatura Kalemleri</label>
@@ -199,27 +247,28 @@ export const Invoices = () => {
 
             <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
               {lines.map((line, index) => (
-                <div key={index} className="grid grid-cols-12 gap-2 items-center">
-                  <select
-                    className="col-span-5 border border-slate-300 rounded-lg px-2 py-1 text-sm bg-white"
-                    value={line.productId}
-                    onChange={e => updateLine(index, 'productId', e.target.value)}
-                  >
-                    <option value="">Ürün Seç...</option>
-                    {products?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                  <input type="number" min="1" title="Miktar" className="col-span-2 border border-slate-300 rounded-lg px-2 py-1 text-sm" value={line.quantity} onChange={e => updateLine(index, 'quantity', e.target.value)} />
-                  <input type="number" step="0.01" min="0" title="Birim Fiyat" className="col-span-2 border border-slate-300 rounded-lg px-2 py-1 text-sm" value={line.unitPrice} onChange={e => updateLine(index, 'unitPrice', e.target.value)} />
-                  <input type="number" step="1" min="0" max="100" title="KDV %" className="col-span-2 border border-slate-300 rounded-lg px-2 py-1 text-sm" value={line.taxRate} onChange={e => updateLine(index, 'taxRate', e.target.value)} />
-                  <button type="button" onClick={() => removeLine(index)} className="col-span-1 text-red-500 hover:bg-red-50 p-1 rounded-lg transition flex justify-center"><Trash2 size={16} /></button>
+                <div key={index} className="border border-slate-200 rounded-lg p-3 space-y-2">
+                  <div className="grid grid-cols-12 gap-2 items-center">
+                    <select
+                      className="col-span-6 border border-slate-300 rounded-lg px-2 py-1 text-sm bg-white"
+                      value={line.productId}
+                      onChange={e => updateLine(index, 'productId', e.target.value)}
+                    >
+                      <option value="">Ürün Seç...</option>
+                      {products?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                    <input type="number" min="1" title="Miktar" className="col-span-2 border border-slate-300 rounded-lg px-2 py-1 text-sm" value={line.quantity} onChange={e => updateLine(index, 'quantity', e.target.value)} />
+                    <input type="number" step="0.01" min="0" title="Birim Fiyat" className="col-span-3 border border-slate-300 rounded-lg px-2 py-1 text-sm" value={line.unitPrice} onChange={e => updateLine(index, 'unitPrice', e.target.value)} />
+                    <button type="button" onClick={() => removeLine(index)} className="col-span-1 text-red-500 hover:bg-red-50 p-1 rounded-lg transition flex justify-center"><Trash2 size={16} /></button>
+                  </div>
+                  <TaxSelector
+                    definitions={taxDefinitions}
+                    applicability={type === InvoiceType.Purchase ? TaxApplicability.Purchase : TaxApplicability.Sales}
+                    selected={line.taxes}
+                    onChange={taxes => updateLineTaxes(index, taxes)}
+                  />
                 </div>
               ))}
-            </div>
-            <div className="grid grid-cols-12 gap-2 text-[10px] text-slate-400 mt-1 px-1">
-              <span className="col-span-5">Ürün</span>
-              <span className="col-span-2">Miktar</span>
-              <span className="col-span-2">Birim ₺</span>
-              <span className="col-span-2">KDV %</span>
             </div>
           </div>
 
@@ -230,7 +279,7 @@ export const Invoices = () => {
 
           <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm space-y-1">
             <div className="flex justify-between text-slate-600"><span>Ara Toplam</span><span>₺{totals.sub.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span></div>
-            <div className="flex justify-between text-slate-600"><span>Toplam KDV</span><span>₺{totals.tax.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span></div>
+            <div className="flex justify-between text-slate-600"><span>Toplam Vergi</span><span>₺{totals.tax.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span></div>
             <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1"><span>Genel Toplam</span><span>₺{totals.grand.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span></div>
           </div>
 
