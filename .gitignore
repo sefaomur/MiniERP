@@ -5,6 +5,7 @@
 
 # dotenv files
 .env
+MiniERP.API/appsettings.Development.json
 
 # User-specific files
 *.rsuser

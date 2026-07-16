@@ -45,7 +45,14 @@ Production ortamında `JwtSettings:Secret` değerini ortam değişkeni veya User
 dotnet user-secrets set "JwtSettings:Secret" "YOUR_STRONG_SECRET" --project MiniERP.API
 ```
 
-Development ortamında secret `appsettings.Development.json` içindedir.
+Development ortamında secret **asla repoya commit edilmez**. Yerel kurulum:
+
+```bash
+copy MiniERP.API\\appsettings.Development.json.example MiniERP.API\\appsettings.Development.json
+dotnet user-secrets set "JwtSettings:Secret" "YOUR_STRONG_SECRET" --project MiniERP.API
+```
+
+`appsettings.Development.json` `.gitignore` içindedir; gerçek secret yalnızca User Secrets veya ortam değişkeninde tutulmalıdır.
 
 ### Frontend
 
