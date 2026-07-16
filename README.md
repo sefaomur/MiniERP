@@ -7,9 +7,9 @@ MiniERP, çok kiracılı (Multi-Tenant) mimari standartlarına uygun, Clean Arch
 * **Veri İzolasyonu:** Her işletme kayıt sırasında benzersiz bir `TenantId` alır. Tenant bilgisi JWT claim'inden okunur; EF Core Global Query Filters ile veritabanı seviyesinde izolasyon sağlanır.
 * **Dashboard:** Toplam stok değeri, kritik stok uyarıları ve haftalık satış grafiği gibi KPI'lar sunar.
 * **Stok Yönetimi:** Ana ürün / varyant yapısı, dinamik ürün özellikleri (EAV) ve kategori bazlı ürün yönetimi.
-* **Satın Alma, Satış ve Depo Sayım:** İşlemler ayrı ekranlarda yürütülür; ürün hareketleri birleşik geçmiş ekranından izlenir.
+* **Satın Alma, Satış ve Depo Sayım:** Satın alma/satış işlemleri belge (header) + çoklu satır (sepet) + tek kaydet akışıyla yürütülür; sayım işlemleri ayrı ekran üzerinden yönetilir.
 * **Çoklu Vergi Yönetimi:** KDV, ÖTV ve sabit tutarlı vergiler tenant bazında tanımlanabilir. Varsayılan değerler işlem formuna otomatik gelir ve işlem özelinde değiştirilebilir.
-* **Otomatik Faturalandırma:** Satış hareketleri satış faturası, satın alma hareketleri tedarikçi fatura numarasıyla alış faturası oluşturur; stok ve fatura aynı transaction içinde kaydedilir.
+* **Otomatik Faturalandırma:** Satış/satın alma belgeleri tek transaction içinde stok hareketleri + fatura üretir. Satın almada tedarikçi fatura numarası benzersiz kontrol edilir.
 * **Cari Yönetimi:** Müşteri ve tedarikçi kayıtları; cariye özel ürün fiyatları tanımlanabilir.
 * **Kategori & Ürün Özellikleri:** Master data yönetimi frontend üzerinden yapılabilir (Admin rolü gerekir).
 * **Hata Yönetimi:** Özel exception sınıfları ve global middleware ile RFC 7807 uyumlu API hata yanıtları.
@@ -78,8 +78,16 @@ dotnet test MiniERP.Tests/MiniERP.Tests.csproj
 4. **Stok Yönetimi** üzerinden ürün ve varyantları ekleyin.
 5. **Cari Yönetimi** üzerinden cari ve isteğe bağlı özel fiyatları tanımlayın.
 6. **Vergi Tanımları** üzerinden kullanılacak vergileri ve varsayılan değerlerini belirleyin.
-7. **Satın Alma**, **Satış** veya **Depo Sayım** ekranından işlemleri kaydedin.
-8. Oluşan kayıtları **Ürün Hareketleri** ve **Faturalandırma** ekranlarından izleyin.
+7. **Satın Alma** veya **Satış** ekranında cari, belge bilgileri ve birden fazla ürün satırı girip tek seferde kaydedin.
+8. **Depo Sayım** ekranında manuel stok düzeltmelerini yönetin.
+9. Oluşan kayıtları **Ürün Hareketleri** ve **Faturalandırma** ekranlarından izleyin.
+
+## Ana API Uçları
+
+- `POST /api/purchase-documents` — Çok satırlı satın alma belgesi oluşturur (stok girişleri + alış faturası)
+- `POST /api/sales-documents` — Çok satırlı satış belgesi oluşturur (stok çıkışları + satış faturası)
+- `POST /api/stockmovements` — Tek satırlı hareket (özellikle depo sayım/düzeltme için)
+- `GET /api/invoices` — Fatura listesi
 
 ## Proje Yapısı
 

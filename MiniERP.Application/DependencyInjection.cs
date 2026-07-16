@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<ICustomerProductPriceService, CustomerProductPriceService>();
         services.AddScoped<IInvoiceService, InvoiceService>();
         services.AddScoped<ITaxDefinitionService, TaxDefinitionService>();
+        services.AddScoped<ITradeDocumentService, TradeDocumentService>();
         
 
         // Yazdığımız tüm FluentValidation kurallarını otomatik bulup sisteme ekler

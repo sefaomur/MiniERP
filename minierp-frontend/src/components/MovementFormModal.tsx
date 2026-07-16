@@ -6,8 +6,12 @@ import { useCustomerPrices } from '../hooks/useCustomerPrices';
 import { useTaxDefinitions } from '../hooks/useTaxDefinitions';
 import { useCreateStockMovement } from '../hooks/useStockMovements';
 import { getErrorMessage } from '../services/api';
-import { StockMovementCategory, StockMovementType, TaxApplicability, TaxCalculationType } from '../types';
+import { StockMovementCategory, StockMovementType, TaxApplicability } from '../types';
 import { TaxSelector } from './TaxSelector';
+import { CustomerInfoCard } from './CustomerInfoCard';
+import { ProductInfoCard } from './ProductInfoCard';
+import { DocumentTotalsPanel } from './DocumentTotalsPanel';
+import { calculateTaxBreakdown, calculateTaxTotal } from '../utils/taxCalculation';
 
 interface MovementFormModalProps {
   isOpen: boolean;
@@ -86,14 +90,11 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
     setFormData(prev => ({ ...prev, unitPrice: price }));
   }, [isAdjustment, selectedProduct?.id, specialPriceEntry?.specialPrice]);
 
+  const selectedCustomer = filteredCustomers?.find(c => c.id === formData.customerId);
+
   const netTotal = formData.quantity * formData.unitPrice;
-  const taxAmount = formData.taxes.reduce((total, selectedTax) => {
-    const definition = taxDefinitions.find(t => t.id === selectedTax.taxDefinitionId);
-    if (!definition) return total;
-    return total + (definition.calculationType === TaxCalculationType.Percentage
-      ? netTotal * selectedTax.value / 100
-      : selectedTax.value);
-  }, 0);
+  const taxBreakdown = calculateTaxBreakdown(netTotal, formData.taxes, taxDefinitions);
+  const taxAmount = calculateTaxTotal(taxBreakdown);
   const grandTotal = netTotal + taxAmount;
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -144,6 +145,7 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
+            {selectedCustomer && <div className="mt-2"><CustomerInfoCard customer={selectedCustomer} /></div>}
           </div>
         )}
 
@@ -211,6 +213,10 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
               </select>
             </div>
           )}
+
+          {selectedProduct && (
+            <ProductInfoCard product={selectedProduct} mainProduct={hasVariants ? selectedMainProduct : null} />
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-4">
@@ -253,21 +259,14 @@ export const MovementFormModal = ({ isOpen, onClose, category, title }: Movement
           />
         </div>
 
-        {/* Tutar özeti */}
-        <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-sm space-y-1">
-          <div className="flex justify-between text-slate-600">
-            <span>Ara Toplam (KDV hariç)</span>
-            <span>₺{netTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
-          </div>
-          <div className="flex justify-between text-slate-600">
-            <span>Toplam Vergi</span>
-            <span>₺{taxAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
-          </div>
-          <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1">
-            <span>Genel Toplam</span>
-            <span>₺{grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</span>
-          </div>
-        </div>
+        {!isAdjustment && (
+          <DocumentTotalsPanel
+            subTotal={netTotal}
+            taxBreakdown={taxBreakdown}
+            taxTotal={taxAmount}
+            grandTotal={grandTotal}
+          />
+        )}
 
         <div className="pt-4 flex justify-end space-x-3 border-t border-slate-100">
           <button type="button" onClick={handleClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition">İptal</button>

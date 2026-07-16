@@ -267,3 +267,62 @@ export interface CreateInvoiceDto {
   description?: string | null;
   lines: CreateInvoiceLineDto[];
 }
+
+export interface CreateTradeDocumentLineDto {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+  taxes: SelectedTax[];
+}
+
+export interface CreatePurchaseDocumentDto {
+  supplierId: string;
+  supplierInvoiceNumber: string;
+  issueDate?: string | null;
+  description?: string | null;
+  lines: CreateTradeDocumentLineDto[];
+}
+
+export interface CreateSalesDocumentDto {
+  customerId: string;
+  issueDate?: string | null;
+  description?: string | null;
+  lines: CreateTradeDocumentLineDto[];
+}
+
+export interface TradeDocument {
+  invoiceId: string;
+  invoiceNumber: string;
+  externalInvoiceNumber?: string | null;
+  customerId: string;
+  customerName: string;
+  issueDate: string;
+  subTotal: number;
+  taxTotal: number;
+  grandTotal: number;
+  description?: string | null;
+  lines: TradeDocumentLine[];
+  stockMovementIds: string[];
+}
+
+export interface TradeDocumentLine {
+  stockMovementId: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  taxes: AppliedTax[];
+  taxAmount: number;
+  lineTotal: number;
+}
+
+export interface BasketLine {
+  id: string;
+  mainProductId: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+  taxes: SelectedTax[];
+}
