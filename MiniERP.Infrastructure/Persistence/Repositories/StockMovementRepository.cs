@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Domain.Entities;
 
@@ -6,14 +7,28 @@ namespace MiniERP.Infrastructure.Persistence.Repositories;
 public class StockMovementRepository : IStockMovementRepository
 {
     private readonly ApplicationDbContext _context;
+    public StockMovementRepository(ApplicationDbContext context) { _context = context; }
 
-    public StockMovementRepository(ApplicationDbContext context)
+    public async Task<IEnumerable<StockMovement>> GetAllAsync()
     {
-        _context = context;
+        return await _context.StockMovements
+            .Include(m => m.Product)
+            .Include(m => m.Customer)
+            .Include(m => m.Taxes)
+            .OrderByDescending(m => m.CreatedAt) // En yeni hareketler en üstte gelsin
+            .ToListAsync();
     }
 
-    public async Task AddAsync(StockMovement movement)
+    public async Task AddAsync(StockMovement entity) => await _context.StockMovements.AddAsync(entity);
+    public async Task<bool> SaveChangesAsync() => await _context.SaveChangesAsync() > 0;
+    public async Task<bool> ExistsForProductAsync(Guid productId) =>
+        await _context.StockMovements.AnyAsync(m => m.ProductId == productId);
+
+    public async Task DeleteByProductIdsAsync(IEnumerable<Guid> productIds)
     {
-        await _context.StockMovements.AddAsync(movement);
+        var movements = await _context.StockMovements
+            .Where(m => productIds.Contains(m.ProductId))
+            .ToListAsync();
+        _context.StockMovements.RemoveRange(movements);
     }
 }

@@ -1,7 +1,7 @@
 // src/hooks/useCustomers.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import type { Customer, CreateCustomerDto } from '../types';
+import type { Customer, CreateCustomerDto, UpdateCustomerDto } from '../types';
 
 export const useCustomers = () => {
   return useQuery({
@@ -39,6 +39,22 @@ export const useDeleteCustomer = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-kpis'] });
+    },
+  });
+};
+
+export const useUpdateCustomer = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    // id ve güncellenecek datayı obje olarak alıyoruz
+    mutationFn: async ({ id, data }: { id: string; data: UpdateCustomerDto }) => {
+      const response = await api.put<Customer>(`/Customers/${id}`, data);
+      return response.data;
+    },
+    onSuccess: () => {
+      // Başarılı olursa tabloyu yenile
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
     },
   });
 };

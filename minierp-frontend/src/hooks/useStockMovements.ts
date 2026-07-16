@@ -1,22 +1,30 @@
 // src/hooks/useStockMovements.ts
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import type { CreateStockMovementDto } from '../types';
+import type { StockMovement, CreateStockMovementDto } from '../types';
+
+export const useStockMovements = () => {
+  return useQuery({
+    queryKey: ['stockMovements'],
+    queryFn: async () => {
+      const response = await api.get<StockMovement[]>('/StockMovements');
+      return response.data;
+    },
+  });
+};
 
 export const useCreateStockMovement = () => {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: async (newMovement: CreateStockMovementDto) => {
-      // Backend'deki StockMovementsController'a POST isteği atıyoruz
-      const response = await api.post('/StockMovements', newMovement);
+    mutationFn: async (data: CreateStockMovementDto) => {
+      const response = await api.post('/StockMovements', data);
       return response.data;
     },
     onSuccess: () => {
-      // İşlem başarılı olursa, önbellekteki ürünleri ve dashboard verilerini çöpe at 
-      // ve güncel hallerini arka planda tekrar çek!
+      // 🌟 KRİTİK: Hem hareket geçmişini hem de ürün stok miktarlarını güncelle!
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard-kpis'] });
     },
   });
 };

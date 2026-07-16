@@ -1,7 +1,7 @@
 // src/hooks/useProducts.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import type { Product, CreateProductDto } from '../types';
+import type { Product, CreateProductDto, UpdateProductDto } from '../types';
 
 // 1. Ürünleri Listeleme (GET)
 export const useProducts = () => {
@@ -39,6 +39,22 @@ export const useDeleteProduct = () => {
       await api.delete(`/Products/${id}`);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
+};
+
+export const useUpdateProduct = () => {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    // mutationFn sadece 1 parametre alabildiği için id ve data'yı obje olarak alıyoruz
+    mutationFn: async ({ id, data }: { id: string; data: UpdateProductDto }) => {
+      const response = await api.put<Product>(`/Products/${id}`, data);
+      return response.data;
+    },
+    onSuccess: () => {
+      // Başarılı olursa tabloyu yenile
       queryClient.invalidateQueries({ queryKey: ['products'] });
     },
   });

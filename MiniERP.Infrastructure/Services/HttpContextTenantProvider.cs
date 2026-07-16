@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using MiniERP.Domain.Common;
 
@@ -14,14 +15,22 @@ public class HttpContextTenantProvider : ITenantProvider
 
     public string GetTenantId()
     {
-        // HTTP isteğinin başlıklarından (Headers) "X-Tenant-Id" değerini oku
         var httpContext = _httpContextAccessor.HttpContext;
-        if (httpContext != null && httpContext.Request.Headers.TryGetValue("X-Tenant-Id", out var tenantId))
+
+        if (httpContext?.User?.Identity?.IsAuthenticated == true)
+        {
+            var tenantClaim = httpContext.User.FindFirst("TenantId")?.Value
+                ?? httpContext.User.FindFirst(ClaimTypes.GroupSid)?.Value;
+            if (!string.IsNullOrWhiteSpace(tenantClaim))
+                return tenantClaim;
+        }
+
+        if (httpContext != null && httpContext.Request.Headers.TryGetValue("X-Tenant-Id", out var tenantId)
+            && !string.IsNullOrWhiteSpace(tenantId))
         {
             return tenantId.ToString();
         }
 
-        // Eğer henüz giriş yapılmamışsa veya header boşsa sistemin patlamaması için varsayılan bir değer dönüyoruz
         return "default-tenant";
     }
 }

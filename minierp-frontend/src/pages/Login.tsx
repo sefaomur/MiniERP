@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Lock, Mail, Building2, AlertCircle } from 'lucide-react';
-import { api } from '../services/api';
+import { api, getErrorMessage } from '../services/api';
 
 export const Login = () => {
   const [email, setEmail] = useState('');
@@ -31,8 +31,8 @@ export const Login = () => {
       // Başarılı olursa sayfayı yenileyip sistemi başlatıyoruz
       window.location.href = '/';
       
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Giriş yapılırken bir hata oluştu.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Giriş yapılırken bir hata oluştu.'));
     } finally {
       setIsLoading(false);
     }

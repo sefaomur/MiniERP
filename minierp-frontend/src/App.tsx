@@ -1,10 +1,17 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'; // <--- 1. EKLENEN KÜTÜPHANE
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './pages/Dashboard';
 import { ProductList } from './pages/ProductList';
 import { CustomerList } from './pages/CustomerList';
-import { StockMovements } from './pages/StockMovements';
+import { Purchases } from './pages/Purchases';
+import { Sales } from './pages/Sales';
+import { Adjustments } from './pages/Adjustments';
+import { ProductMovements } from './pages/ProductMovements';
+import { Invoices } from './pages/Invoices';
+import { CategoryList } from './pages/CategoryList';
+import { ProductAttributeList } from './pages/ProductAttributeList';
+import { TaxDefinitionList } from './pages/TaxDefinitionList';
 import { Login } from './pages/Login';
 
 // 2. REACT QUERY MERKEZİNİ OLUŞTURUYORUZ
@@ -27,7 +34,14 @@ function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/products" element={<ProductList />} />
             <Route path="/customers" element={<CustomerList />} />
-            <Route path="/movements" element={<StockMovements />} />
+            <Route path="/purchases" element={<Purchases />} />
+            <Route path="/sales" element={<Sales />} />
+            <Route path="/adjustments" element={<Adjustments />} />
+            <Route path="/movements" element={<ProductMovements />} />
+            <Route path="/invoices" element={<Invoices />} />
+            <Route path="/categories" element={<CategoryList />} />
+            <Route path="/attributes" element={<ProductAttributeList />} />
+            <Route path="/taxes" element={<TaxDefinitionList />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>

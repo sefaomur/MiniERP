@@ -15,7 +15,7 @@ public class CreateProductDtoValidator : AbstractValidator<CreateProductDto>
             .NotEmpty().WithMessage("SKU (Stok Kodu) boş olamaz.");
 
         RuleFor(x => x.Price)
-            .GreaterThan(0).WithMessage("Ürün fiyatı 0'dan büyük olmalıdır.");
+            .GreaterThanOrEqualTo(0).WithMessage("Ürün fiyatı negatif olamaz.");
 
         RuleFor(x => x.CriticalStockLevel)
             .GreaterThanOrEqualTo(0).WithMessage("Kritik stok seviyesi negatif olamaz.");

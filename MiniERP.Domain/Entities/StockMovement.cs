@@ -7,18 +7,24 @@ public class StockMovement : BaseEntity, IMustHaveTenant
 {
     public string TenantId { get; set; } = string.Empty;
 
-    // Hangi ürünün stoğu değişiyor?
+    // 1. Hangi Ürün/Varyant işlem görüyor?
     public Guid ProductId { get; set; }
-    
-    // Ürün tablosuyla bağlantı (Navigation Property)
     public Product? Product { get; set; }
 
-    // İşlem Tipi: Giriş mi Çıkış mı?
-    public MovementType Type { get; set; }
+    // 2. Bu işlem hangi Cari ile yapıldı? (İsteğe bağlı, sayım firesi falan olabilir diye nullable yapıyoruz)
+    public Guid? CustomerId { get; set; }
+    public Customer? Customer { get; set; }
 
-    // Kaç adet girildi/çıkıldı?
-    public int Quantity { get; set; }
+    // 3. İşlem Detayları
+    public StockMovementType Type { get; set; } // Fiziksel yön: Giriş mi Çıkış mı?
+    public StockMovementCategory Category { get; set; } // İş kategorisi: Satın Alma / Satış / Sayım
+    public int Quantity { get; set; } // Adet
+    public decimal UnitPrice { get; set; } // KDV hariç birim fiyat (Geçmişe dönük raporlama için çok önemli!)
 
-    // İşlemle ilgili not (Örn: "Fatura No: 123", "Sayım düzeltmesi")
-    public string? Description { get; set; }
+    // 4. Vergilendirme (KDV hariç UnitPrice üzerinden hesaplanır)
+    public decimal TaxAmount { get; set; } // Hesaplanan toplam vergi tutarı
+    public decimal LineTotal { get; set; } // KDV dahil satır toplamı
+
+    public string? Description { get; set; } // İrsaliye no, notlar vs.
+    public ICollection<StockMovementTax> Taxes { get; set; } = new List<StockMovementTax>();
 }

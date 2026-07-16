@@ -5,7 +5,14 @@ import {
   Users, 
   ArrowRightLeft, 
   LogOut,
-  Building2
+  Building2,
+  FolderTree,
+  Tags,
+  ShoppingCart,
+  Receipt,
+  ClipboardCheck,
+  FileText,
+  BadgePercent
 } from 'lucide-react';
 
 export const Sidebar = () => {
@@ -30,7 +37,14 @@ export const Sidebar = () => {
     { path: '/', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
     { path: '/products', icon: <Package size={20} />, label: 'Stok Yönetimi' },
     { path: '/customers', icon: <Users size={20} />, label: 'Cari Yönetimi' },
-    { path: '/movements', icon: <ArrowRightLeft size={20} />, label: 'Stok Hareketleri' },
+    { path: '/purchases', icon: <ShoppingCart size={20} />, label: 'Satın Alma' },
+    { path: '/sales', icon: <Receipt size={20} />, label: 'Satış' },
+    { path: '/adjustments', icon: <ClipboardCheck size={20} />, label: 'Depo Sayım' },
+    { path: '/movements', icon: <ArrowRightLeft size={20} />, label: 'Ürün Hareketleri' },
+    { path: '/invoices', icon: <FileText size={20} />, label: 'Faturalandırma' },
+    { path: '/categories', icon: <FolderTree size={20} />, label: 'Kategoriler' },
+    { path: '/attributes', icon: <Tags size={20} />, label: 'Ürün Özellikleri' },
+    { path: '/taxes', icon: <BadgePercent size={20} />, label: 'Vergi Tanımları' },
   ];
 
   return (

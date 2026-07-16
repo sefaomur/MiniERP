@@ -1,94 +1,99 @@
 # MiniERP - Multi-Tenant SaaS Yönetim Sistemi
 
-MiniERP, modern web teknolojileri kullanılarak geliştirilmiş, çok kiracılı (Multi-Tenant) mimariye sahip kapsamlı bir kurumsal kaynak planlama (ERP) projesidir. Sistem; stok takibi, cari (müşteri) yönetimi ve depo hareketleri gibi temel ERP süreçlerini güvenli bir şekilde yönetmeyi sağlar.
+MiniERP, çok kiracılı (Multi-Tenant) mimari standartlarına uygun, Clean Architecture prensipleriyle geliştirilmiş bir kurumsal kaynak planlama (ERP) platformudur.
 
-## 🚀 Kullanılan Teknolojiler
+## Öne Çıkan Özellikler
 
-**Backend (API - Clean Architecture)**
-- .NET 10 (Web API)
-- Entity Framework Core (SQL Server / LocalDB)
-- JWT (JSON Web Token) Kimlik Doğrulama
-- BCrypt Şifreleme
-- Swagger / OpenAPI
+* **Veri İzolasyonu:** Her işletme kayıt sırasında benzersiz bir `TenantId` alır. Tenant bilgisi JWT claim'inden okunur; EF Core Global Query Filters ile veritabanı seviyesinde izolasyon sağlanır.
+* **Dashboard:** Toplam stok değeri, kritik stok uyarıları ve haftalık satış grafiği gibi KPI'lar sunar.
+* **Stok Yönetimi:** Ana ürün / varyant yapısı, dinamik ürün özellikleri (EAV) ve kategori bazlı ürün yönetimi.
+* **Satın Alma, Satış ve Depo Sayım:** Satın alma/satış işlemleri belge (header) + çoklu satır (sepet) + tek kaydet akışıyla yürütülür; sayım işlemleri ayrı ekran üzerinden yönetilir.
+* **Çoklu Vergi Yönetimi:** KDV, ÖTV ve sabit tutarlı vergiler tenant bazında tanımlanabilir. Varsayılan değerler işlem formuna otomatik gelir ve işlem özelinde değiştirilebilir.
+* **Otomatik Faturalandırma:** Satış/satın alma belgeleri tek transaction içinde stok hareketleri + fatura üretir. Satın almada tedarikçi fatura numarası benzersiz kontrol edilir.
+* **Cari Yönetimi:** Müşteri ve tedarikçi kayıtları; cariye özel ürün fiyatları tanımlanabilir.
+* **Kategori & Ürün Özellikleri:** Master data yönetimi frontend üzerinden yapılabilir (Admin rolü gerekir).
+* **Hata Yönetimi:** Özel exception sınıfları ve global middleware ile RFC 7807 uyumlu API hata yanıtları.
 
-**Frontend (Kullanıcı Arayüzü)**
-- React 18 (TypeScript)
-- Vite (Hızlı Derleme Aracı)
-- Tailwind CSS & Lucide React (Modern UI Tasarımı)
-- TanStack React Query (Gelişmiş Veri Önbellekleme ve Yönetimi)
-- Axios (Merkezi İstek ve Interceptor Yönetimi)
-- React Router DOM (Korumalı Rotalar)
+## Kullanılan Teknolojiler
 
----
+**Backend:** .NET 10, EF Core, JWT, BCrypt, FluentValidation, Swagger
 
-## 🛠️ Kurulum ve Çalıştırma
+**Frontend:** React 19, TypeScript, Vite, Tailwind CSS, TanStack React Query, Axios
 
-Projeyi bilgisayarınızda çalıştırmak için aşağıdaki adımları izleyin:
+## Kurulum
 
-### 1. Gereksinimler
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- [Node.js](https://nodejs.org/) (v18 veya üzeri)
+### Gereksinimler
+- .NET 10 SDK
+- Node.js v18+
 - SQL Server veya LocalDB
 
-### 2. Backend'i (API) Ayağa Kaldırma
-Terminali açın ve projenin ana dizininde aşağıdaki komutları sırasıyla çalıştırın:
+### Veritabanı ve API
 
-1. `cd MiniERP.API`
-2. `dotnet restore` (Gerekli paketleri indirir)
-3. `dotnet run --project MiniERP.API` (Uygulamayı başlatır)
+```bash
+dotnet restore
+dotnet ef database update --project MiniERP.Infrastructure --startup-project MiniERP.API
+dotnet run --project MiniERP.API
+```
 
-API varsayılan olarak `http://localhost:5227` adresinde çalışacaktır.
+API: `http://localhost:5227`
 
-### 3. Frontend'i (Arayüz) Ayağa Kaldırma
-Yeni bir terminal penceresi açın ve şu komutları çalıştırın:
+### JWT Secret
 
-1. `cd minierp-frontend`
-2. `npm install` (Gerekli kütüphaneleri kurar)
-3. `npm run dev` (Arayüzü başlatır)
+Production ortamında `JwtSettings:Secret` değerini ortam değişkeni veya User Secrets ile tanımlayın:
 
-Frontend varsayılan olarak `http://localhost:5173` adresinde çalışacaktır.
+```bash
+dotnet user-secrets set "JwtSettings:Secret" "YOUR_STRONG_SECRET" --project MiniERP.API
+```
 
----
+Development ortamında secret **asla repoya commit edilmez**. Yerel kurulum:
 
-## 🔑 Sisteme Nasıl Giriş Yapılır? (Kullanıcı Oluşturma)
+```bash
+copy MiniERP.API\\appsettings.Development.json.example MiniERP.API\\appsettings.Development.json
+dotnet user-secrets set "JwtSettings:Secret" "YOUR_STRONG_SECRET" --project MiniERP.API
+```
 
-Sistemde güvenli rotalama (Protected Routes) bulunduğu için üye olmadan veya giriş yapmadan Dashboard'a erişemezsiniz. İlk kullanıcıyı oluşturmak ve sisteme girmek için şu adımları izleyin:
+`appsettings.Development.json` `.gitignore` içindedir; gerçek secret yalnızca User Secrets veya ortam değişkeninde tutulmalıdır.
 
-### Adım 1: Yeni Bir Kullanıcı (Tenant) Kaydetme
-1. Backend çalışırken tarayıcınızdan Swagger arayüzüne gidin: `http://localhost:5227/swagger`
-2. Sayfadaki **Auth** bölümü altındaki `POST /api/Auth/register` ucunu bulun ve "Try it out" butonuna tıklayın.
-3. Aşağıdaki gibi kendinize ait bilgileri doldurup "Execute" butonuna basın:
-   {
-     "fullName": "Kendi Adınız",
-     "email": "ornek@sirket.com",
-     "password": "GuvenliSifre123!",
-     "tenantId": "Firma_A_A.Ş."
-   }
-4. Eğer 200 (OK) yanıtını alırsanız, kullanıcınız veritabanına başarıyla kaydedilmiş demektir.
+### Frontend
 
-### Adım 2: Arayüzden Sisteme Giriş
-1. Tarayıcınızdan Frontend uygulamasının adresine gidin: `http://localhost:5173`
-2. Karşınıza modern "MiniERP Sistemine Giriş" ekranı çıkacaktır.
-3. Swagger'da kayıt olurken kullandığınız e-posta adresini ve şifreyi girerek "Sisteme Giriş Yap" butonuna tıklayın.
-4. Başarılı girişte sistem token'ı tarayıcıya (LocalStorage) kaydedecek ve sizi doğrudan **Dashboard (Kontrol Paneli)** ekranına yönlendirecektir.
-5. Sol menünün (Sidebar) en altındaki profil kartında isminizi, firmanızı (TenantId) ve rolünüzü görebilirsiniz.
+```bash
+cd minierp-frontend
+npm install
+npm run dev
+```
 
----
+Frontend: `http://localhost:5173`
 
-## 🛡️ Güvenlik ve Multi-Tenant (Çoklu Kiracı) Mimarisi
+### Testler
 
-Sistem **Multi-Tenant** mantığıyla çalışır. Bunun anlamı şudur:
-- Sisteme kayıt olan her kullanıcının bir `TenantId`'si (Firma/Şube Kodu) vardır.
-- Müşteriler, Ürünler ve Stok Hareketleri kaydedilirken arka planda otomatik olarak o anki kullanıcının `TenantId`'si ile etiketlenir.
-- Veriler listelenirken **Global Query Filters** (Entity Framework) sayesinde herkes sadece kendi firmasına (`TenantId`) ait verileri görebilir. Veri sızıntısı imkansızdır.
-- Tüm istekler Frontend'den (Axios Interceptor) otomatik olarak "Bearer Token" ile gönderilir ve Backend tarafından doğrulanır.
+```bash
+dotnet test MiniERP.Tests/MiniERP.Tests.csproj
+```
 
----
+## İlk Kullanım
 
-## 📁 Proje Yapısı (Clean Architecture)
+1. Swagger'dan `POST /api/Auth/register` ile kayıt olun (her hesap için ayrı tenant oluşturulur).
+2. Frontend'den giriş yapın.
+3. **Kategoriler** ve **Ürün Özellikleri** sayfalarından master data tanımlayın.
+4. **Stok Yönetimi** üzerinden ürün ve varyantları ekleyin.
+5. **Cari Yönetimi** üzerinden cari ve isteğe bağlı özel fiyatları tanımlayın.
+6. **Vergi Tanımları** üzerinden kullanılacak vergileri ve varsayılan değerlerini belirleyin.
+7. **Satın Alma** veya **Satış** ekranında cari, belge bilgileri ve birden fazla ürün satırı girip tek seferde kaydedin.
+8. **Depo Sayım** ekranında manuel stok düzeltmelerini yönetin.
+9. Oluşan kayıtları **Ürün Hareketleri** ve **Faturalandırma** ekranlarından izleyin.
 
-- **MiniERP.Domain:** Veritabanı varlıkları (Entities) ve temel arayüzler (Tenant sağlayıcılar vb.).
-- **MiniERP.Application:** İş kuralları (Services), DTO'lar, FluentValidation kuralları ve dışa açık Interface'ler.
-- **MiniERP.Infrastructure:** Veritabanı bağlamı (DbContext), Repository uygulamaları (EF Core) ve kimlik/tenant doğrulama sistemleri.
-- **MiniERP.API:** Dış dünyaya açılan kapı; Controller'lar, Swagger ayarları ve JWT konfigürasyonları.
-- **minierp-frontend:** React 18 ile yazılmış kullanıcı dostu, tek sayfalık (SPA) modern arayüz.
+## Ana API Uçları
+
+- `POST /api/purchase-documents` — Çok satırlı satın alma belgesi oluşturur (stok girişleri + alış faturası)
+- `POST /api/sales-documents` — Çok satırlı satış belgesi oluşturur (stok çıkışları + satış faturası)
+- `POST /api/stockmovements` — Tek satırlı hareket (özellikle depo sayım/düzeltme için)
+- `GET /api/invoices` — Fatura listesi
+
+## Proje Yapısı
+
+- `MiniERP.Domain` — Entities, enums
+- `MiniERP.Application` — Services, DTOs, validators, exceptions
+- `MiniERP.Infrastructure` — DbContext, repositories, migrations
+- `MiniERP.API` — Controllers, middleware, JWT
+- `MiniERP.Tests` — Unit testler
+- `minierp-frontend` — React SPA
