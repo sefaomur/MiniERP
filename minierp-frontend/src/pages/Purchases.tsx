@@ -40,7 +40,7 @@ export const Purchases = () => {
       <DocumentHistory
         invoices={invoices}
         type={InvoiceType.Purchase}
-        title="Tüm Satın Alma Faturaları"
+        title="Tüm Satın Alma Faturaları ve İrsaliyeler"
       />
     </div>
   );

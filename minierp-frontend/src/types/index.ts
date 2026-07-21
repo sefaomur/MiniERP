@@ -25,6 +25,7 @@ export interface Product {
   sku: string;
   categoryId: string;
   categoryName: string;
+  productType: ProductType;
   price: number;
   currentStock: number;
   criticalStockLevel: number;
@@ -37,10 +38,77 @@ export interface UpdateProductDto {
   name: string;
   sku: string;
   categoryId: string;
+  productType: ProductType;
   price: number;
   criticalStockLevel: number;
   attributes: ProductAttributeValueDto[];
   parentProductId?: string | null;
+}
+
+export enum ProductType {
+  RawMaterial = 1,
+  SemiFinished = 2,
+  Finished = 3,
+  Consumable = 4
+}
+
+export interface BomLine {
+  id: string;
+  componentProductId: string;
+  componentProductName: string;
+  componentSku: string;
+  componentProductType: ProductType;
+  quantity: number;
+}
+
+export interface BomOperation {
+  id: string;
+  operationId: string;
+  operationName: string;
+  sequence: number;
+  durationMinutes: number;
+}
+
+export interface Bom {
+  id: string;
+  productId: string;
+  productName: string;
+  productType: ProductType;
+  lines: BomLine[];
+  operations: BomOperation[];
+  totalDurationMinutes: number;
+}
+
+export interface UpsertBomLineDto {
+  componentProductId: string;
+  quantity: number;
+}
+
+export interface UpsertBomOperationDto {
+  operationId: string;
+  sequence: number;
+  durationMinutes: number;
+}
+
+export interface UpsertBomDto {
+  lines: UpsertBomLineDto[];
+  operations: UpsertBomOperationDto[];
+}
+
+export interface Operation {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface CreateOperationDto {
+  name: string;
+  isActive: boolean;
+}
+
+export interface UpdateOperationDto {
+  name: string;
+  isActive: boolean;
 }
 
 export interface Customer {
@@ -68,6 +136,7 @@ export interface CreateProductDto {
   name: string;
   sku: string;
   categoryId: string;
+  productType: ProductType;
   price: number;
   criticalStockLevel: number;
   attributes: ProductAttributeValueDto[];
@@ -218,10 +287,16 @@ export enum InvoiceType {
   Purchase = 2
 }
 
+export enum DocumentKind {
+  Invoice = 1,  // Fatura
+  Waybill = 2   // İrsaliye
+}
+
 export enum InvoiceStatus {
   Draft = 1,
   Issued = 2,
-  Paid = 3
+  Paid = 3,
+  PendingWarehouse = 4
 }
 
 export interface InvoiceLine {
@@ -243,6 +318,7 @@ export interface Invoice {
   customerId: string;
   customerName: string;
   type: InvoiceType;
+  documentKind: DocumentKind;
   status: InvoiceStatus;
   issueDate: string;
   subTotal: number;
@@ -251,21 +327,6 @@ export interface Invoice {
   description?: string | null;
   createdAt: string;
   lines: InvoiceLine[];
-}
-
-export interface CreateInvoiceLineDto {
-  productId: string;
-  quantity: number;
-  unitPrice: number;
-  taxes: SelectedTax[];
-}
-
-export interface CreateInvoiceDto {
-  customerId: string;
-  type: InvoiceType;
-  externalInvoiceNumber?: string | null;
-  description?: string | null;
-  lines: CreateInvoiceLineDto[];
 }
 
 export interface CreateTradeDocumentLineDto {
@@ -277,7 +338,8 @@ export interface CreateTradeDocumentLineDto {
 
 export interface CreatePurchaseDocumentDto {
   supplierId: string;
-  supplierInvoiceNumber: string;
+  documentKind: DocumentKind;
+  externalDocumentNumber: string;
   issueDate?: string | null;
   description?: string | null;
   lines: CreateTradeDocumentLineDto[];
@@ -285,6 +347,7 @@ export interface CreatePurchaseDocumentDto {
 
 export interface CreateSalesDocumentDto {
   customerId: string;
+  documentKind: DocumentKind;
   issueDate?: string | null;
   description?: string | null;
   lines: CreateTradeDocumentLineDto[];
@@ -294,6 +357,7 @@ export interface TradeDocument {
   invoiceId: string;
   invoiceNumber: string;
   externalInvoiceNumber?: string | null;
+  documentKind: DocumentKind;
   customerId: string;
   customerName: string;
   issueDate: string;
@@ -306,7 +370,7 @@ export interface TradeDocument {
 }
 
 export interface TradeDocumentLine {
-  stockMovementId: string;
+  stockMovementId?: string | null;
   productId: string;
   productName: string;
   quantity: number;

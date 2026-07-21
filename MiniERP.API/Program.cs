@@ -47,9 +47,16 @@ builder.Services.AddSwaggerGen(c =>
     });
 });
 
-var secretKey = builder.Configuration["JwtSettings:Secret"]
-    ?? throw new InvalidOperationException(
-        "JwtSettings:Secret yapılandırması bulunamadı. User Secrets veya ortam değişkeni tanımlayın.");
+var secretKey = builder.Configuration["JwtSettings:Secret"];
+if (string.IsNullOrWhiteSpace(secretKey)
+    || secretKey.Contains("SET_VIA_USER_SECRETS", StringComparison.OrdinalIgnoreCase)
+    || secretKey.Contains("CHANGE_ME", StringComparison.OrdinalIgnoreCase)
+    || secretKey.Length < 32)
+{
+    throw new InvalidOperationException(
+        "JwtSettings:Secret geçersiz veya placeholder. En az 32 karakterlik güçlü bir secret tanımlayın: " +
+        "dotnet user-secrets set \"JwtSettings:Secret\" \"YOUR_STRONG_SECRET\" --project MiniERP.API");
+}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>

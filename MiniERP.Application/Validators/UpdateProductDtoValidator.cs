@@ -11,5 +11,6 @@ public class UpdateProductDtoValidator : AbstractValidator<UpdateProductDto>
         RuleFor(x => x.Sku).NotEmpty();
         RuleFor(x => x.Price).GreaterThanOrEqualTo(0);
         RuleFor(x => x.CriticalStockLevel).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.ProductType).IsInEnum();
     }
 }

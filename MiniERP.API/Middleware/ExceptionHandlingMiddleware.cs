@@ -7,6 +7,11 @@ namespace MiniERP.API.Middleware;
 
 public class ExceptionHandlingMiddleware
 {
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
     private readonly RequestDelegate _next;
     private readonly ILogger<ExceptionHandlingMiddleware> _logger;
 
@@ -34,7 +39,7 @@ public class ExceptionHandlingMiddleware
         {
             ValidationException validationEx => (
                 HttpStatusCode.BadRequest,
-                "Validation failed",
+                validationEx.Errors.FirstOrDefault()?.ErrorMessage ?? "Validation failed",
                 validationEx.Errors.Select(e => new { e.PropertyName, e.ErrorMessage }).Cast<object>().ToList()),
             NotFoundException notFound => (HttpStatusCode.NotFound, notFound.Message, null),
             BusinessRuleException business => (HttpStatusCode.BadRequest, business.Message, null),
@@ -57,6 +62,6 @@ public class ExceptionHandlingMiddleware
             errors
         };
 
-        await context.Response.WriteAsync(JsonSerializer.Serialize(problem));
+        await context.Response.WriteAsync(JsonSerializer.Serialize(problem, JsonOptions));
     }
 }

@@ -1,4 +1,3 @@
-using MiniERP.Application.Common;
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.StockMovement;
@@ -13,21 +12,15 @@ public class StockMovementService : IStockMovementService
 {
     private readonly IStockMovementRepository _movementRepository;
     private readonly IProductRepository _productRepository;
-    private readonly IInvoiceRepository _invoiceRepository;
-    private readonly ITaxDefinitionRepository _taxDefinitionRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public StockMovementService(
         IStockMovementRepository movementRepository,
         IProductRepository productRepository,
-        IInvoiceRepository invoiceRepository,
-        ITaxDefinitionRepository taxDefinitionRepository,
         IUnitOfWork unitOfWork)
     {
         _movementRepository = movementRepository;
         _productRepository = productRepository;
-        _invoiceRepository = invoiceRepository;
-        _taxDefinitionRepository = taxDefinitionRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -55,74 +48,36 @@ public class StockMovementService : IStockMovementService
 
     public async Task<StockMovementDto> CreateAsync(CreateStockMovementDto dto)
     {
+        // Satın alma / satış çok satırlı belge API'leri üzerinden yürütülür; bu uç yalnızca sayım/düzeltme içindir.
+        if (dto.Category is StockMovementCategory.Purchase or StockMovementCategory.Sales)
+            throw new BusinessRuleException(
+                "Satın alma ve satış işlemleri için /api/purchase-documents veya /api/sales-documents uçlarını kullanın.");
+
         var product = await _productRepository.GetByIdAsync(dto.ProductId);
         if (product == null)
             throw new NotFoundException("Ürün bulunamadı.");
 
-        // Fiziksel stok yönünü iş kategorisinden türet.
-        // Satın Alma → giriş, Satış → çıkış, Sayım/Düzeltme → kullanıcının seçtiği yön.
-        var movementType = dto.Category switch
-        {
-            StockMovementCategory.Purchase => StockMovementType.Entry,
-            StockMovementCategory.Sales => StockMovementType.Issue,
-            _ => dto.Type
-        };
+        var movementType = dto.Type;
 
         if (movementType == StockMovementType.Issue && product.CurrentStock < dto.Quantity)
             throw new BusinessRuleException(
                 $"Yetersiz stok! (Mevcut: {product.CurrentStock}, İstenen: {dto.Quantity})");
 
-        if (dto.Category != StockMovementCategory.Adjustment && !dto.CustomerId.HasValue)
-            throw new BusinessRuleException("Satın alma veya satış işlemi için cari seçilmelidir.");
-
-        if (dto.Category == StockMovementCategory.Purchase &&
-            string.IsNullOrWhiteSpace(dto.SupplierInvoiceNumber))
-            throw new BusinessRuleException("Satın alma işlemi için tedarikçi fatura numarası zorunludur.");
-
-        if (dto.Category == StockMovementCategory.Purchase &&
-            await _invoiceRepository.ExternalNumberExistsAsync(
-                dto.CustomerId!.Value,
-                dto.SupplierInvoiceNumber!.Trim()))
-            throw new ConflictException("Bu tedarikçi fatura numarası daha önce kaydedilmiş.");
-
-        var netTotal = dto.Quantity * dto.UnitPrice;
-        if (dto.Category == StockMovementCategory.Adjustment && dto.Taxes.Count > 0)
+        if (dto.Taxes.Count > 0)
             throw new BusinessRuleException("Depo sayım/düzeltme işlemine vergi eklenemez.");
-
-        var operation = dto.Category == StockMovementCategory.Purchase
-            ? TaxApplicability.Purchase
-            : TaxApplicability.Sales;
-        var calculatedTaxes = dto.Category == StockMovementCategory.Adjustment || dto.Taxes.Count == 0
-            ? new List<CalculatedTax>()
-            : TaxCalculationHelper.Calculate(
-                netTotal,
-                dto.Taxes,
-                await _taxDefinitionRepository.GetByIdsAsync(
-                    dto.Taxes.Select(t => t.TaxDefinitionId).Distinct()),
-                operation);
-        var taxAmount = calculatedTaxes.Sum(t => t.TaxAmount);
-        var lineTotal = netTotal + taxAmount;
 
         var movement = new StockMovement
         {
             ProductId = dto.ProductId,
             CustomerId = dto.CustomerId,
             Type = movementType,
-            Category = dto.Category,
+            Category = StockMovementCategory.Adjustment,
             Quantity = dto.Quantity,
             UnitPrice = dto.UnitPrice,
-            TaxAmount = taxAmount,
-            LineTotal = lineTotal,
+            TaxAmount = 0,
+            LineTotal = dto.Quantity * dto.UnitPrice,
             Description = dto.Description,
-            Taxes = calculatedTaxes.Select(t => new StockMovementTax
-            {
-                TaxDefinitionId = t.Definition.Id,
-                TaxName = t.Definition.Name,
-                TaxCode = t.Definition.Code,
-                CalculationType = t.Definition.CalculationType,
-                AppliedValue = t.AppliedValue,
-                TaxAmount = t.TaxAmount
-            }).ToList()
+            Taxes = new List<StockMovementTax>()
         };
 
         await _unitOfWork.BeginTransactionAsync();
@@ -136,55 +91,6 @@ public class StockMovementService : IStockMovementService
                 product.CurrentStock -= dto.Quantity;
 
             _productRepository.Update(product);
-
-            if (dto.Category != StockMovementCategory.Adjustment)
-            {
-                var invoiceType = dto.Category == StockMovementCategory.Sales
-                    ? InvoiceType.Sales
-                    : InvoiceType.Purchase;
-                var prefix = invoiceType == InvoiceType.Sales ? "SAT" : "ALS";
-                var invoiceCount = await _invoiceRepository.CountAsync();
-
-                var invoice = new Invoice
-                {
-                    InvoiceNumber = $"{prefix}-{DateTime.UtcNow:yyyy}-{invoiceCount + 1:D4}",
-                    ExternalInvoiceNumber = invoiceType == InvoiceType.Purchase
-                        ? dto.SupplierInvoiceNumber!.Trim()
-                        : null,
-                    CustomerId = dto.CustomerId!.Value,
-                    Type = invoiceType,
-                    Status = InvoiceStatus.Issued,
-                    IssueDate = DateTime.UtcNow,
-                    SubTotal = netTotal,
-                    TaxTotal = taxAmount,
-                    GrandTotal = lineTotal,
-                    Description = dto.Description,
-                    Lines = new List<InvoiceLine>
-                    {
-                        new()
-                        {
-                            StockMovementId = movement.Id,
-                            ProductId = product.Id,
-                            ProductName = product.Name,
-                            Quantity = dto.Quantity,
-                            UnitPrice = dto.UnitPrice,
-                            TaxAmount = taxAmount,
-                            LineTotal = lineTotal,
-                            Taxes = calculatedTaxes.Select(t => new InvoiceLineTax
-                            {
-                                TaxDefinitionId = t.Definition.Id,
-                                TaxName = t.Definition.Name,
-                                TaxCode = t.Definition.Code,
-                                CalculationType = t.Definition.CalculationType,
-                                AppliedValue = t.AppliedValue,
-                                TaxAmount = t.TaxAmount
-                            }).ToList()
-                        }
-                    }
-                };
-
-                await _invoiceRepository.AddAsync(invoice);
-            }
 
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
@@ -205,7 +111,7 @@ public class StockMovementService : IStockMovementService
             Category = movement.Category,
             Quantity = movement.Quantity,
             UnitPrice = movement.UnitPrice,
-            Taxes = movement.Taxes.Select(ToAppliedTaxDto).ToList(),
+            Taxes = new List<AppliedTaxDto>(),
             TaxAmount = movement.TaxAmount,
             LineTotal = movement.LineTotal,
             Description = movement.Description,

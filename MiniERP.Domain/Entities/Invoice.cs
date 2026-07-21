@@ -16,6 +16,8 @@ public class Invoice : BaseEntity, IMustHaveTenant
     public Customer? Customer { get; set; }
 
     public InvoiceType Type { get; set; }
+    // Fatura mı irsaliye mi? Mevcut kayıtlar varsayılan olarak Fatura.
+    public DocumentKind DocumentKind { get; set; } = DocumentKind.Invoice;
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
     public DateTime IssueDate { get; set; } = DateTime.UtcNow;
 

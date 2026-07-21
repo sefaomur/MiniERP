@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Domain.Entities;
+using MiniERP.Domain.Enums;
 
 namespace MiniERP.Infrastructure.Persistence.Repositories;
 
@@ -26,10 +27,13 @@ public class InvoiceRepository : IInvoiceRepository
 
     public async Task AddAsync(Invoice invoice) => await _context.Invoices.AddAsync(invoice);
     public void Delete(Invoice invoice) => _context.Invoices.Remove(invoice);
-    public async Task<int> CountAsync() => await _context.Invoices.CountAsync();
-    public async Task<bool> ExternalNumberExistsAsync(Guid customerId, string externalInvoiceNumber) =>
+    public async Task<bool> ExternalNumberExistsAsync(
+        Guid customerId,
+        string externalInvoiceNumber,
+        DocumentKind documentKind) =>
         await _context.Invoices.AnyAsync(i =>
             i.CustomerId == customerId &&
-            i.ExternalInvoiceNumber == externalInvoiceNumber);
+            i.ExternalInvoiceNumber == externalInvoiceNumber &&
+            i.DocumentKind == documentKind);
     public async Task<bool> SaveChangesAsync() => await _context.SaveChangesAsync() > 0;
 }

@@ -11,6 +11,7 @@ public class InvoiceDto
     public Guid CustomerId { get; set; }
     public string CustomerName { get; set; } = string.Empty;
     public InvoiceType Type { get; set; }
+    public DocumentKind DocumentKind { get; set; }
     public InvoiceStatus Status { get; set; }
     public DateTime IssueDate { get; set; }
     public decimal SubTotal { get; set; }

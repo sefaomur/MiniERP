@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import type { Invoice, CreateInvoiceDto, InvoiceStatus } from '../types';
+import type { Invoice, InvoiceStatus } from '../types';
 
 export const useInvoices = () => {
   return useQuery({
@@ -8,19 +8,6 @@ export const useInvoices = () => {
     queryFn: async () => {
       const response = await api.get<Invoice[]>('/Invoices');
       return response.data;
-    },
-  });
-};
-
-export const useCreateInvoice = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (data: CreateInvoiceDto) => {
-      const response = await api.post<Invoice>('/Invoices', data);
-      return response.data;
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
     },
   });
 };
@@ -37,6 +24,21 @@ export const useUpdateInvoiceStatus = () => {
   });
 };
 
+export const useApproveWarehouse = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (id: string) => {
+      const response = await api.post<Invoice>(`/Invoices/${id}/warehouse-approve`);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
+};
+
 export const useDeleteInvoice = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -45,6 +47,8 @@ export const useDeleteInvoice = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
     },
   });
 };

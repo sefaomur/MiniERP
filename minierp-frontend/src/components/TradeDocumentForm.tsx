@@ -5,6 +5,7 @@ import { useCustomers } from '../hooks/useCustomers';
 import { useCustomerPrices } from '../hooks/useCustomerPrices';
 import { useTaxDefinitions } from '../hooks/useTaxDefinitions';
 import {
+  DocumentKind,
   TaxApplicability,
   type BasketLine,
   type CreatePurchaseDocumentDto,
@@ -42,11 +43,13 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
   const { data: taxDefinitions = [] } = useTaxDefinitions();
 
   const [partyId, setPartyId] = useState('');
-  const [supplierInvoiceNumber, setSupplierInvoiceNumber] = useState('');
+  const [documentKind, setDocumentKind] = useState(DocumentKind.Invoice);
+  const [externalDocumentNumber, setExternalDocumentNumber] = useState('');
   const [issueDate, setIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [description, setDescription] = useState('');
   const [lineForm, setLineForm] = useState(emptyLineForm);
   const [basket, setBasket] = useState<BasketLine[]>([]);
+  const isWaybill = documentKind === DocumentKind.Waybill;
 
   const filteredCustomers = useMemo(() => {
     if (isPurchase) return customers?.filter(c => c.type === 2) ?? [];
@@ -71,7 +74,8 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
 
   useEffect(() => {
     setPartyId('');
-    setSupplierInvoiceNumber('');
+    setDocumentKind(DocumentKind.Invoice);
+    setExternalDocumentNumber('');
     setIssueDate(new Date().toISOString().slice(0, 10));
     setDescription('');
     setBasket([]);
@@ -128,7 +132,8 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
 
   const clearAll = () => {
     setPartyId('');
-    setSupplierInvoiceNumber('');
+    setDocumentKind(DocumentKind.Invoice);
+    setExternalDocumentNumber('');
     setIssueDate(new Date().toISOString().slice(0, 10));
     setDescription('');
     setBasket([]);
@@ -138,7 +143,11 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!partyId) return alert(isPurchase ? 'Tedarikçi seçiniz!' : 'Müşteri seçiniz!');
-    if (isPurchase && !supplierInvoiceNumber.trim()) return alert('Tedarikçi fatura numarası zorunludur!');
+    if (isPurchase && !externalDocumentNumber.trim()) {
+      return alert(isWaybill
+        ? 'Tedarikçi irsaliye numarası zorunludur!'
+        : 'Tedarikçi fatura numarası zorunludur!');
+    }
     if (basket.length === 0) return alert('Sepete en az bir ürün ekleyiniz!');
 
     const lines = basket.map(b => ({
@@ -148,18 +157,25 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
       taxes: b.taxes,
     }));
 
+    const toUtcDate = (dateOnly: string) => {
+      const [y, m, d] = dateOnly.split('-').map(Number);
+      return new Date(Date.UTC(y, m - 1, d)).toISOString();
+    };
+
     if (isPurchase) {
       onSubmit({
         supplierId: partyId,
-        supplierInvoiceNumber: supplierInvoiceNumber.trim(),
-        issueDate: issueDate ? new Date(issueDate).toISOString() : null,
+        documentKind,
+        externalDocumentNumber: externalDocumentNumber.trim(),
+        issueDate: issueDate ? toUtcDate(issueDate) : null,
         description: description || null,
         lines,
       });
     } else {
       onSubmit({
         customerId: partyId,
-        issueDate: issueDate ? new Date(issueDate).toISOString() : null,
+        documentKind,
+        issueDate: issueDate ? toUtcDate(issueDate) : null,
         description: description || null,
         lines,
       });
@@ -171,7 +187,32 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
       <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
         {/* Fatura & Cari */}
         <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-4 space-y-3">
-          <h3 className="font-bold text-emerald-800 text-sm uppercase">Fatura & Cari</h3>
+          <h3 className="font-bold text-emerald-800 text-sm uppercase">Belge & Cari</h3>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Belge Türü</label>
+            <div className="flex gap-4 bg-white border border-slate-300 rounded-lg px-3 py-2">
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="radio"
+                  name="documentKind"
+                  checked={documentKind === DocumentKind.Invoice}
+                  onChange={() => setDocumentKind(DocumentKind.Invoice)}
+                />
+                Fatura
+              </label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input
+                  type="radio"
+                  name="documentKind"
+                  checked={documentKind === DocumentKind.Waybill}
+                  onChange={() => setDocumentKind(DocumentKind.Waybill)}
+                />
+                İrsaliye
+              </label>
+            </div>
+          </div>
+
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">
               {isPurchase ? 'Tedarikçi' : 'Müşteri'} <span className="text-red-500">*</span>
@@ -192,14 +233,14 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
           {isPurchase && (
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">
-                Tedarikçi Fatura No <span className="text-red-500">*</span>
+                {isWaybill ? 'Tedarikçi İrsaliye No' : 'Tedarikçi Fatura No'} <span className="text-red-500">*</span>
               </label>
               <input
                 type="text"
                 maxLength={100}
                 className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
-                value={supplierInvoiceNumber}
-                onChange={e => setSupplierInvoiceNumber(e.target.value)}
+                value={externalDocumentNumber}
+                onChange={e => setExternalDocumentNumber(e.target.value)}
               />
             </div>
           )}

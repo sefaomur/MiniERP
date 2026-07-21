@@ -19,5 +19,7 @@ public class CreateProductDtoValidator : AbstractValidator<CreateProductDto>
 
         RuleFor(x => x.CriticalStockLevel)
             .GreaterThanOrEqualTo(0).WithMessage("Kritik stok seviyesi negatif olamaz.");
+
+        RuleFor(x => x.ProductType).IsInEnum();
     }
 }

@@ -3,6 +3,7 @@ using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Product;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
+using MiniERP.Domain.Enums;
 
 namespace MiniERP.Application.Services;
 
@@ -11,24 +12,24 @@ public class ProductService : IProductService
     private readonly IProductRepository _productRepository;
     private readonly IStockMovementRepository _stockMovementRepository;
     private readonly ICustomerProductPriceRepository _customerProductPriceRepository;
+    private readonly IBomRepository _bomRepository;
 
     public ProductService(
         IProductRepository productRepository,
         IStockMovementRepository stockMovementRepository,
-        ICustomerProductPriceRepository customerProductPriceRepository)
+        ICustomerProductPriceRepository customerProductPriceRepository,
+        IBomRepository bomRepository)
     {
         _productRepository = productRepository;
         _stockMovementRepository = stockMovementRepository;
         _customerProductPriceRepository = customerProductPriceRepository;
+        _bomRepository = bomRepository;
     }
 
     public async Task<IEnumerable<ProductDto>> GetAllProductsAsync()
     {
         var allProducts = await _productRepository.GetAllAsync();
-
-        // 🌟 KRİTİK FİLTRE: Sadece ana ürünleri (Parent'ı olmayanları) seçiyoruz
         var mainProducts = allProducts.Where(p => p.ParentProductId == null);
-
         return mainProducts.Select(p => MapToDto(p)).ToList();
     }
 
@@ -46,11 +47,11 @@ public class ProductService : IProductService
             Name = dto.Name,
             Sku = dto.Sku,
             CategoryId = dto.CategoryId,
+            ProductType = dto.ProductType,
             Price = dto.Price,
             CriticalStockLevel = dto.CriticalStockLevel,
             CurrentStock = 0,
-            ParentProductId = dto.ParentProductId, // 🌟 YENİ: Varyant bağı bağımsız kuruluyor
-
+            ParentProductId = dto.ParentProductId,
             AttributeValues = dto.Attributes.Select(a => new ProductAttributeValue
             {
                 ProductAttributeId = a.AttributeId,
@@ -69,14 +70,17 @@ public class ProductService : IProductService
         var product = await _productRepository.GetByIdAsync(id);
         if (product == null) throw new NotFoundException("Ürün bulunamadı.");
 
+        var losingBomEligibility = product.ProductType != dto.ProductType
+            && (dto.ProductType is ProductType.RawMaterial or ProductType.Consumable);
+
         product.Name = dto.Name;
         product.Sku = dto.Sku;
         product.CategoryId = dto.CategoryId;
+        product.ProductType = dto.ProductType;
         product.Price = dto.Price;
         product.CriticalStockLevel = dto.CriticalStockLevel;
         product.ParentProductId = dto.ParentProductId;
 
-        // 🌟 ÇÖZÜM BURADA: Eski özellikleri sadece listeden çıkarmakla kalmıyor, veritabanından siliyoruz!
         _productRepository.RemoveAttributes(product.AttributeValues.ToList());
         product.AttributeValues.Clear();
 
@@ -90,6 +94,13 @@ public class ProductService : IProductService
             });
         }
 
+        if (losingBomEligibility)
+        {
+            var bom = await _bomRepository.GetByProductIdAsync(id);
+            if (bom != null)
+                _bomRepository.Remove(bom);
+        }
+
         await _productRepository.SaveChangesAsync();
     }
 
@@ -98,8 +109,6 @@ public class ProductService : IProductService
         var product = await _productRepository.GetByIdAsync(id);
         if (product == null) throw new NotFoundException("Ürün bulunamadı.");
 
-        // Ürün ve varyantlarına bağlı stok hareketleri ile özel fiyatları da birlikte sil.
-        // (FK'lar Restrict olduğu için önce bağımlı kayıtların kaldırılması gerekiyor.)
         var idsToDelete = new List<Guid> { product.Id };
         idsToDelete.AddRange(product.Variants.Select(v => v.Id));
 
@@ -115,8 +124,7 @@ public class ProductService : IProductService
         await _productRepository.SaveChangesAsync();
     }
 
-    // 🌟 YARDIMCI METOT: Tekrarlayan eşleştirmeleri (Mapping) temizlemek ve iç içe varyantları dönmek için
-    private ProductDto MapToDto(Product p)
+    private static ProductDto MapToDto(Product p)
     {
         return new ProductDto
         {
@@ -125,6 +133,7 @@ public class ProductService : IProductService
             Sku = p.Sku,
             CategoryId = p.CategoryId,
             CategoryName = p.Category?.Name ?? "Kategori Yok",
+            ProductType = p.ProductType,
             Price = p.Price,
             CurrentStock = p.CurrentStock,
             CriticalStockLevel = p.CriticalStockLevel,
@@ -135,8 +144,7 @@ public class ProductService : IProductService
                 AttributeName = av.ProductAttribute?.Name ?? "Bilinmiyor",
                 Value = av.Value
             }).ToList(),
-            // 🌟 YENİ: Alt varyantlar varsa onları da kendi içinde MapToDto ile DTO'ya çeviriyoruz (Özyinelemeli / Recursive)
-            Variants = p.Variants.Select(v => MapToDto(v)).ToList()
+            Variants = p.Variants.Select(MapToDto).ToList()
         };
     }
 }

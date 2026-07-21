@@ -22,6 +22,113 @@ namespace MiniERP.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("MiniERP.Domain.Entities.Bom", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("Boms");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.BomLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BomId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ComponentProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ComponentProductId");
+
+                    b.HasIndex("BomId", "ComponentProductId")
+                        .IsUnique();
+
+                    b.ToTable("BomLines");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.BomOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("BomId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DurationMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OperationId");
+
+                    b.HasIndex("BomId", "OperationId")
+                        .IsUnique();
+
+                    b.HasIndex("BomId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("BomOperations");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.Entities.Category", b =>
                 {
                     b.Property<Guid>("Id")
@@ -140,6 +247,9 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("DocumentKind")
+                        .HasColumnType("int");
+
                     b.Property<string>("ExternalInvoiceNumber")
                         .HasColumnType("nvarchar(450)");
 
@@ -182,7 +292,7 @@ namespace MiniERP.Infrastructure.Migrations
                     b.HasIndex("TenantId", "InvoiceNumber")
                         .IsUnique();
 
-                    b.HasIndex("TenantId", "CustomerId", "ExternalInvoiceNumber")
+                    b.HasIndex("TenantId", "CustomerId", "ExternalInvoiceNumber", "DocumentKind")
                         .IsUnique()
                         .HasFilter("[ExternalInvoiceNumber] IS NOT NULL");
 
@@ -297,6 +407,34 @@ namespace MiniERP.Infrastructure.Migrations
                     b.ToTable("InvoiceLineTaxes");
                 });
 
+            modelBuilder.Entity("MiniERP.Domain.Entities.Operation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("TenantId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Operations");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.Entities.Product", b =>
                 {
                     b.Property<Guid>("Id")
@@ -324,6 +462,15 @@ namespace MiniERP.Infrastructure.Migrations
 
                     b.Property<decimal>("Price")
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProductType")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<string>("Sku")
                         .IsRequired()
@@ -605,6 +752,55 @@ namespace MiniERP.Infrastructure.Migrations
                     b.ToTable("Users");
                 });
 
+            modelBuilder.Entity("MiniERP.Domain.Entities.Bom", b =>
+                {
+                    b.HasOne("MiniERP.Domain.Entities.Product", "Product")
+                        .WithOne("Bom")
+                        .HasForeignKey("MiniERP.Domain.Entities.Bom", "ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.BomLine", b =>
+                {
+                    b.HasOne("MiniERP.Domain.Entities.Bom", "Bom")
+                        .WithMany("Lines")
+                        .HasForeignKey("BomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MiniERP.Domain.Entities.Product", "ComponentProduct")
+                        .WithMany()
+                        .HasForeignKey("ComponentProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Bom");
+
+                    b.Navigation("ComponentProduct");
+                });
+
+            modelBuilder.Entity("MiniERP.Domain.Entities.BomOperation", b =>
+                {
+                    b.HasOne("MiniERP.Domain.Entities.Bom", "Bom")
+                        .WithMany("Operations")
+                        .HasForeignKey("BomId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MiniERP.Domain.Entities.Operation", "Operation")
+                        .WithMany()
+                        .HasForeignKey("OperationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Bom");
+
+                    b.Navigation("Operation");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.Entities.CustomerProductPrice", b =>
                 {
                     b.HasOne("MiniERP.Domain.Entities.Customer", "Customer")
@@ -754,6 +950,13 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Navigation("TaxDefinition");
                 });
 
+            modelBuilder.Entity("MiniERP.Domain.Entities.Bom", b =>
+                {
+                    b.Navigation("Lines");
+
+                    b.Navigation("Operations");
+                });
+
             modelBuilder.Entity("MiniERP.Domain.Entities.Category", b =>
                 {
                     b.Navigation("Products");
@@ -772,6 +975,8 @@ namespace MiniERP.Infrastructure.Migrations
             modelBuilder.Entity("MiniERP.Domain.Entities.Product", b =>
                 {
                     b.Navigation("AttributeValues");
+
+                    b.Navigation("Bom");
 
                     b.Navigation("Variants");
                 });

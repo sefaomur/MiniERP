@@ -1,3 +1,5 @@
+using MiniERP.Domain.Enums;
+
 namespace MiniERP.Application.DTOs.Product;
 
 public class ProductDto
@@ -6,10 +8,10 @@ public class ProductDto
     public string Name { get; set; } = string.Empty;
     public string Sku { get; set; } = string.Empty;
 
-    // 🌟 DÜZELTİLEN KISIM: CategoryId (Guid) ve CategoryName (string) olarak ayırdık
     public Guid CategoryId { get; set; }
     public string CategoryName { get; set; } = string.Empty;
 
+    public ProductType ProductType { get; set; }
     public decimal Price { get; set; }
     public int CurrentStock { get; set; }
     public int CriticalStockLevel { get; set; }

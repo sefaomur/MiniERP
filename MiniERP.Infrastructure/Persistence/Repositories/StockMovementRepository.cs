@@ -19,7 +19,11 @@ public class StockMovementRepository : IStockMovementRepository
             .ToListAsync();
     }
 
+    public async Task<StockMovement?> GetByIdAsync(Guid id) =>
+        await _context.StockMovements.FirstOrDefaultAsync(m => m.Id == id);
+
     public async Task AddAsync(StockMovement entity) => await _context.StockMovements.AddAsync(entity);
+    public void Delete(StockMovement entity) => _context.StockMovements.Remove(entity);
     public async Task<bool> SaveChangesAsync() => await _context.SaveChangesAsync() > 0;
     public async Task<bool> ExistsForProductAsync(Guid productId) =>
         await _context.StockMovements.AnyAsync(m => m.ProductId == productId);
