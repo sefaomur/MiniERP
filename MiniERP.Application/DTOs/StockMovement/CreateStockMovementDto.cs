@@ -19,4 +19,7 @@ public class CreateStockMovementDto
     public List<SelectedTaxDto> Taxes { get; set; } = new();
     public string? SupplierInvoiceNumber { get; set; } // Yalnızca satın almada tedarikçinin fatura no'su
     public string? Description { get; set; }
+    /// <summary>Lot takibi açık üründe giriş/çıkış için lot numarası (çıkışta boş = FEFO).</summary>
+    public string? LotNumber { get; set; }
+    public DateTime? ExpiryDate { get; set; }
 }

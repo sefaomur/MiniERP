@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.Invoice;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.API.Extensions;
@@ -13,16 +14,13 @@ namespace MiniERP.API.Controllers;
 public class InvoicesController : ControllerBase
 {
     private readonly IInvoiceService _service;
-    private readonly IValidator<CreateInvoiceDto> _createValidator;
     private readonly IValidator<UpdateInvoiceStatusDto> _statusValidator;
 
     public InvoicesController(
         IInvoiceService service,
-        IValidator<CreateInvoiceDto> createValidator,
         IValidator<UpdateInvoiceStatusDto> statusValidator)
     {
         _service = service;
-        _createValidator = createValidator;
         _statusValidator = statusValidator;
     }
 
@@ -36,20 +34,27 @@ public class InvoicesController : ControllerBase
         return result == null ? NotFound() : Ok(result);
     }
 
-    [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateInvoiceDto dto)
-    {
-        await _createValidator.ValidateAndThrowAsync(dto);
-        var result = await _service.CreateAsync(dto);
-        return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
-    }
-
     [HttpPut("{id}/status")]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateInvoiceStatusDto dto)
     {
         await _statusValidator.ValidateAndThrowAsync(dto);
         await _service.UpdateStatusAsync(id, dto);
         return NoContent();
+    }
+
+    [Authorize(Roles = $"{RoleNames.Warehouse},{RoleNames.Admin}")]
+    [HttpPost("{id}/warehouse-approve")]
+    public async Task<IActionResult> ApproveWarehouse(Guid id, [FromBody] ApproveWarehouseDto? dto = null)
+    {
+        var result = await _service.ApproveWarehouseAsync(id, dto);
+        return Ok(result);
+    }
+
+    [HttpPost("{waybillId}/create-from-waybill")]
+    public async Task<IActionResult> CreateFromWaybill(Guid waybillId)
+    {
+        var result = await _service.CreateInvoiceFromWaybillAsync(waybillId);
+        return Ok(result);
     }
 
     [HttpDelete("{id}")]

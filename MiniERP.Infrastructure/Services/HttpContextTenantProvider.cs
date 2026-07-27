@@ -21,14 +21,12 @@ public class HttpContextTenantProvider : ITenantProvider
         {
             var tenantClaim = httpContext.User.FindFirst("TenantId")?.Value
                 ?? httpContext.User.FindFirst(ClaimTypes.GroupSid)?.Value;
-            if (!string.IsNullOrWhiteSpace(tenantClaim))
-                return tenantClaim;
-        }
 
-        if (httpContext != null && httpContext.Request.Headers.TryGetValue("X-Tenant-Id", out var tenantId)
-            && !string.IsNullOrWhiteSpace(tenantId))
-        {
-            return tenantId.ToString();
+            if (string.IsNullOrWhiteSpace(tenantClaim))
+                throw new InvalidOperationException(
+                    "Kimliği doğrulanmış istekte TenantId claim'i bulunamadı.");
+
+            return tenantClaim;
         }
 
         return "default-tenant";

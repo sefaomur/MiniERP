@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import type { Invoice, CreateInvoiceDto, InvoiceStatus } from '../types';
+import type { Invoice, InvoiceStatus } from '../types';
 
 export const useInvoices = () => {
   return useQuery({
@@ -12,16 +12,14 @@ export const useInvoices = () => {
   });
 };
 
-export const useCreateInvoice = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async (data: CreateInvoiceDto) => {
-      const response = await api.post<Invoice>('/Invoices', data);
+export const useInvoice = (id: string | null) => {
+  return useQuery({
+    queryKey: ['invoice', id],
+    queryFn: async () => {
+      const response = await api.get<Invoice>(`/Invoices/${id}`);
       return response.data;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['invoices'] });
-    },
+    enabled: !!id,
   });
 };
 
@@ -37,6 +35,43 @@ export const useUpdateInvoiceStatus = () => {
   });
 };
 
+export const useApproveWarehouse = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      lineLots,
+    }: {
+      id: string;
+      lineLots?: { invoiceLineId: string; lotNumber: string; expiryDate?: string | null }[];
+    }) => {
+      const response = await api.post<Invoice>(`/Invoices/${id}/warehouse-approve`, {
+        lineLots: lineLots ?? [],
+      });
+      return response.data;
+    },
+    onSuccess: (_data, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['invoice', id] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
+};
+
+export const useCreateInvoiceFromWaybill = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (waybillId: string) => {
+      const response = await api.post<Invoice>(`/Invoices/${waybillId}/create-from-waybill`);
+      return response.data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+    },
+  });
+};
+
 export const useDeleteInvoice = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -45,6 +80,8 @@ export const useDeleteInvoice = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
     },
   });
 };

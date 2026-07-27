@@ -16,6 +16,8 @@ public class Invoice : BaseEntity, IMustHaveTenant
     public Customer? Customer { get; set; }
 
     public InvoiceType Type { get; set; }
+    // Fatura mı irsaliye mi? Mevcut kayıtlar varsayılan olarak Fatura.
+    public DocumentKind DocumentKind { get; set; } = DocumentKind.Invoice;
     public InvoiceStatus Status { get; set; } = InvoiceStatus.Draft;
     public DateTime IssueDate { get; set; } = DateTime.UtcNow;
 
@@ -25,6 +27,10 @@ public class Invoice : BaseEntity, IMustHaveTenant
     public decimal GrandTotal { get; set; }
 
     public string? Description { get; set; }
+
+    /// <summary>İrsaliyeden üretilen faturada kaynak irsaliye.</summary>
+    public Guid? SourceWaybillId { get; set; }
+    public Invoice? SourceWaybill { get; set; }
 
     public ICollection<InvoiceLine> Lines { get; set; } = new List<InvoiceLine>();
 }

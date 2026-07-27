@@ -34,6 +34,17 @@ public class ApplicationDbContext : DbContext
     public DbSet<TaxDefinition> TaxDefinitions { get; set; }
     public DbSet<StockMovementTax> StockMovementTaxes { get; set; }
     public DbSet<InvoiceLineTax> InvoiceLineTaxes { get; set; }
+    public DbSet<Bom> Boms { get; set; }
+    public DbSet<BomLine> BomLines { get; set; }
+    public DbSet<BomOperation> BomOperations { get; set; }
+    public DbSet<Operation> Operations { get; set; }
+    public DbSet<SalesOrder> SalesOrders { get; set; }
+    public DbSet<SalesOrderLine> SalesOrderLines { get; set; }
+    public DbSet<ProductionOrder> ProductionOrders { get; set; }
+    public DbSet<ProductionOrderLine> ProductionOrderLines { get; set; }
+    public DbSet<ProductionOrderOperation> ProductionOrderOperations { get; set; }
+    public DbSet<InventoryLot> InventoryLots { get; set; }
+    public DbSet<StockMovementLot> StockMovementLots { get; set; }
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -41,8 +52,6 @@ public class ApplicationDbContext : DbContext
         base.OnModelCreating(modelBuilder);
 
         // --- KURAL 1: MULTI-TENANT GLOBAL FILTER ---
-        // Eğer veritabanı nesnesi IMustHaveTenant arayüzünü uyguluyorsa, 
-        // yapılan tüm sorgulara otomatik olarak "TenantId == _currentTenantId" filtresini ekle.
         modelBuilder.Entity<Product>().HasQueryFilter(p => p.TenantId == _currentTenantId);
         modelBuilder.Entity<StockMovement>().HasQueryFilter(s => s.TenantId == _currentTenantId);
         modelBuilder.Entity<Customer>().HasQueryFilter(c => c.TenantId == _currentTenantId);
@@ -56,10 +65,25 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<TaxDefinition>().HasQueryFilter(t => t.TenantId == _currentTenantId);
         modelBuilder.Entity<StockMovementTax>().HasQueryFilter(t => t.TenantId == _currentTenantId);
         modelBuilder.Entity<InvoiceLineTax>().HasQueryFilter(t => t.TenantId == _currentTenantId);
+        modelBuilder.Entity<Bom>().HasQueryFilter(b => b.TenantId == _currentTenantId);
+        modelBuilder.Entity<BomLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
+        modelBuilder.Entity<BomOperation>().HasQueryFilter(o => o.TenantId == _currentTenantId);
+        modelBuilder.Entity<Operation>().HasQueryFilter(o => o.TenantId == _currentTenantId);
+        modelBuilder.Entity<SalesOrder>().HasQueryFilter(o => o.TenantId == _currentTenantId);
+        modelBuilder.Entity<SalesOrderLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductionOrder>().HasQueryFilter(o => o.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductionOrderLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductionOrderOperation>().HasQueryFilter(o => o.TenantId == _currentTenantId);
+        modelBuilder.Entity<InventoryLot>().HasQueryFilter(l => l.TenantId == _currentTenantId);
+        modelBuilder.Entity<StockMovementLot>().HasQueryFilter(l => l.TenantId == _currentTenantId);
 
         modelBuilder.Entity<Product>()
             .HasIndex(p => new { p.TenantId, p.Sku })
             .IsUnique();
+
+        modelBuilder.Entity<Product>()
+            .Property(p => p.RowVersion)
+            .IsRowVersion();
 
         modelBuilder.Entity<User>()
             .HasIndex(u => new { u.TenantId, u.Email })
@@ -70,9 +94,20 @@ public class ApplicationDbContext : DbContext
             .IsUnique();
 
         modelBuilder.Entity<Invoice>()
-            .HasIndex(i => new { i.TenantId, i.CustomerId, i.ExternalInvoiceNumber })
+            .HasIndex(i => new { i.TenantId, i.CustomerId, i.ExternalInvoiceNumber, i.DocumentKind })
             .IsUnique()
             .HasFilter("[ExternalInvoiceNumber] IS NOT NULL");
+
+        modelBuilder.Entity<Invoice>()
+            .HasIndex(i => i.SourceWaybillId)
+            .IsUnique()
+            .HasFilter("[SourceWaybillId] IS NOT NULL");
+
+        modelBuilder.Entity<Invoice>()
+            .HasOne(i => i.SourceWaybill)
+            .WithMany()
+            .HasForeignKey(i => i.SourceWaybillId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<InvoiceLine>()
             .HasIndex(l => l.StockMovementId)
@@ -195,6 +230,152 @@ public class ApplicationDbContext : DbContext
             .HasOne(t => t.TaxDefinition)
             .WithMany()
             .HasForeignKey(t => t.TaxDefinitionId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Bom>()
+            .HasIndex(b => new { b.TenantId, b.ProductId })
+            .IsUnique();
+
+        modelBuilder.Entity<Bom>()
+            .HasOne(b => b.Product)
+            .WithOne(p => p.Bom)
+            .HasForeignKey<Bom>(b => b.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<Bom>()
+            .HasMany(b => b.Lines)
+            .WithOne(l => l.Bom)
+            .HasForeignKey(l => l.BomId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<BomLine>()
+            .HasIndex(l => new { l.BomId, l.ComponentProductId })
+            .IsUnique();
+
+        modelBuilder.Entity<BomLine>()
+            .HasOne(l => l.ComponentProduct)
+            .WithMany()
+            .HasForeignKey(l => l.ComponentProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<BomLine>()
+            .Property(l => l.Quantity)
+            .HasPrecision(18, 4);
+
+        modelBuilder.Entity<Bom>()
+            .HasMany(b => b.Operations)
+            .WithOne(o => o.Bom)
+            .HasForeignKey(o => o.BomId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<BomOperation>()
+            .HasIndex(o => new { o.BomId, o.OperationId })
+            .IsUnique();
+
+        modelBuilder.Entity<BomOperation>()
+            .HasIndex(o => new { o.BomId, o.Sequence })
+            .IsUnique();
+
+        modelBuilder.Entity<BomOperation>()
+            .HasOne(o => o.Operation)
+            .WithMany()
+            .HasForeignKey(o => o.OperationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SalesOrder>()
+            .HasIndex(o => new { o.TenantId, o.OrderNumber })
+            .IsUnique();
+
+        modelBuilder.Entity<SalesOrder>()
+            .HasOne(o => o.Customer)
+            .WithMany()
+            .HasForeignKey(o => o.CustomerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SalesOrder>()
+            .HasOne(o => o.FulfilledInvoice)
+            .WithMany()
+            .HasForeignKey(o => o.FulfilledInvoiceId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SalesOrder>()
+            .HasMany(o => o.Lines)
+            .WithOne(l => l.SalesOrder)
+            .HasForeignKey(l => l.SalesOrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<SalesOrderLine>()
+            .HasOne(l => l.Product)
+            .WithMany()
+            .HasForeignKey(l => l.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SalesOrderLine>()
+            .Property(l => l.UnitPrice)
+            .HasPrecision(18, 2);
+
+        modelBuilder.Entity<ProductionOrder>()
+            .HasIndex(o => new { o.TenantId, o.OrderNumber })
+            .IsUnique();
+
+        modelBuilder.Entity<ProductionOrder>()
+            .HasOne(o => o.Product)
+            .WithMany()
+            .HasForeignKey(o => o.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ProductionOrder>()
+            .HasOne(o => o.SalesOrder)
+            .WithMany()
+            .HasForeignKey(o => o.SalesOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ProductionOrder>()
+            .HasMany(o => o.Lines)
+            .WithOne(l => l.ProductionOrder)
+            .HasForeignKey(l => l.ProductionOrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ProductionOrder>()
+            .HasMany(o => o.Operations)
+            .WithOne(op => op.ProductionOrder)
+            .HasForeignKey(op => op.ProductionOrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ProductionOrderOperation>()
+            .HasIndex(op => new { op.ProductionOrderId, op.Sequence })
+            .IsUnique();
+
+        modelBuilder.Entity<ProductionOrderLine>()
+            .HasOne(l => l.ComponentProduct)
+            .WithMany()
+            .HasForeignKey(l => l.ComponentProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ProductionOrderLine>()
+            .Property(l => l.QuantityPerUnit)
+            .HasPrecision(18, 4);
+
+        modelBuilder.Entity<InventoryLot>()
+            .HasIndex(l => new { l.TenantId, l.ProductId, l.LotNumber })
+            .IsUnique();
+
+        modelBuilder.Entity<InventoryLot>()
+            .HasOne(l => l.Product)
+            .WithMany(p => p.Lots)
+            .HasForeignKey(l => l.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<StockMovementLot>()
+            .HasOne(l => l.StockMovement)
+            .WithMany(m => m.Lots)
+            .HasForeignKey(l => l.StockMovementId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<StockMovementLot>()
+            .HasOne(l => l.InventoryLot)
+            .WithMany()
+            .HasForeignKey(l => l.InventoryLotId)
             .OnDelete(DeleteBehavior.Restrict);
 
         // Parasal alanlar için kesinlik.

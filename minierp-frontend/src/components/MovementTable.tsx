@@ -12,6 +12,7 @@ const categoryLabels: Record<StockMovementCategory, { text: string; className: s
   [StockMovementCategory.Purchase]: { text: 'Satın Alma', className: 'bg-emerald-50 text-emerald-700 border-emerald-100' },
   [StockMovementCategory.Sales]: { text: 'Satış', className: 'bg-blue-50 text-blue-700 border-blue-100' },
   [StockMovementCategory.Adjustment]: { text: 'Sayım/Düzeltme', className: 'bg-amber-50 text-amber-700 border-amber-100' },
+  [StockMovementCategory.Production]: { text: 'Üretim', className: 'bg-violet-50 text-violet-700 border-violet-100' },
 };
 
 export const MovementTable = ({ movements, showCategory = false, emptyText = 'Kayıt bulunamadı.' }: MovementTableProps) => {

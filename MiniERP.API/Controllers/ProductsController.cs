@@ -39,6 +39,10 @@ public class ProductsController : ControllerBase
         return product == null ? NotFound() : Ok(product);
     }
 
+    [HttpGet("{id}/lots")]
+    public async Task<IActionResult> GetLots(Guid id) =>
+        Ok(await _productService.GetLotsAsync(id));
+
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] CreateProductDto dto)
     {

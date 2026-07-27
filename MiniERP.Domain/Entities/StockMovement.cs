@@ -27,4 +27,5 @@ public class StockMovement : BaseEntity, IMustHaveTenant
 
     public string? Description { get; set; } // İrsaliye no, notlar vs.
     public ICollection<StockMovementTax> Taxes { get; set; } = new List<StockMovementTax>();
+    public ICollection<StockMovementLot> Lots { get; set; } = new List<StockMovementLot>();
 }

@@ -21,7 +21,12 @@ public static class DependencyInjection
         services.AddScoped<IInvoiceService, InvoiceService>();
         services.AddScoped<ITaxDefinitionService, TaxDefinitionService>();
         services.AddScoped<ITradeDocumentService, TradeDocumentService>();
-        
+        services.AddScoped<IBomService, BomService>();
+        services.AddScoped<IOperationService, OperationService>();
+        services.AddScoped<ISalesOrderService, SalesOrderService>();
+        services.AddScoped<IProductionOrderService, ProductionOrderService>();
+        services.AddScoped<ILotStockService, LotStockService>();
+
 
         // Yazdığımız tüm FluentValidation kurallarını otomatik bulup sisteme ekler
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);

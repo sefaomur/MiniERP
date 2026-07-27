@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 export const api = axios.create({
-  baseURL: 'http://localhost:5227/api',
+  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5227/api',
 });
 
 api.interceptors.request.use((config) => {
@@ -24,9 +24,29 @@ api.interceptors.response.use(
   }
 );
 
+type ProblemError = {
+  propertyName?: string;
+  errorMessage?: string;
+  PropertyName?: string;
+  ErrorMessage?: string;
+};
+
+type ProblemBody = {
+  title?: string;
+  message?: string;
+  Message?: string;
+  errors?: ProblemError[];
+};
+
 export const getErrorMessage = (error: unknown, fallback = 'Bir hata oluştu.'): string => {
   if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { title?: string; message?: string; Message?: string } | undefined;
+    const data = error.response?.data as ProblemBody | undefined;
+    if (data?.errors?.length) {
+      const messages = data.errors
+        .map(e => e.errorMessage || e.ErrorMessage)
+        .filter((m): m is string => !!m);
+      if (messages.length > 0) return messages.join(' ');
+    }
     return data?.title || data?.message || data?.Message || fallback;
   }
   return fallback;

@@ -1,6 +1,5 @@
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
-using MiniERP.Application.DTOs.TaxDefinition;
 using MiniERP.Application.DTOs.TradeDocument;
 using MiniERP.Application.Services;
 using MiniERP.Domain.Entities;
@@ -11,7 +10,6 @@ namespace MiniERP.Tests.Services;
 
 public class TradeDocumentServiceTests
 {
-    private readonly Mock<IStockMovementRepository> _movementRepo = new();
     private readonly Mock<IProductRepository> _productRepo = new();
     private readonly Mock<IInvoiceRepository> _invoiceRepo = new();
     private readonly Mock<ICustomerRepository> _customerRepo = new();
@@ -20,7 +18,6 @@ public class TradeDocumentServiceTests
 
     private TradeDocumentService CreateService() =>
         new(
-            _movementRepo.Object,
             _productRepo.Object,
             _invoiceRepo.Object,
             _customerRepo.Object,
@@ -28,7 +25,7 @@ public class TradeDocumentServiceTests
             _unitOfWork.Object);
 
     [Fact]
-    public async Task CreatePurchaseDocumentAsync_CreatesMultipleMovementsAndSingleInvoice()
+    public async Task CreatePurchaseDocumentAsync_CreatesPendingInvoiceWithoutStockMovements()
     {
         var supplierId = Guid.NewGuid();
         var product1Id = Guid.NewGuid();
@@ -44,14 +41,8 @@ public class TradeDocumentServiceTests
         });
         _productRepo.Setup(r => r.GetByIdAsync(product1Id)).ReturnsAsync(product1);
         _productRepo.Setup(r => r.GetByIdAsync(product2Id)).ReturnsAsync(product2);
-        _invoiceRepo.Setup(r => r.ExternalNumberExistsAsync(supplierId, "TED-001")).ReturnsAsync(false);
-        _invoiceRepo.Setup(r => r.CountAsync()).ReturnsAsync(0);
+        _invoiceRepo.Setup(r => r.ExternalNumberExistsAsync(supplierId, "TED-001", DocumentKind.Invoice)).ReturnsAsync(false);
         _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
-
-        var movements = new List<StockMovement>();
-        _movementRepo.Setup(r => r.AddAsync(It.IsAny<StockMovement>()))
-            .Callback<StockMovement>(m => movements.Add(m))
-            .Returns(Task.CompletedTask);
 
         Invoice? capturedInvoice = null;
         _invoiceRepo.Setup(r => r.AddAsync(It.IsAny<Invoice>()))
@@ -62,7 +53,8 @@ public class TradeDocumentServiceTests
         var result = await service.CreatePurchaseDocumentAsync(new CreatePurchaseDocumentDto
         {
             SupplierId = supplierId,
-            SupplierInvoiceNumber = "TED-001",
+            ExternalDocumentNumber = "TED-001",
+            DocumentKind = DocumentKind.Invoice,
             Lines = new List<CreateTradeDocumentLineDto>
             {
                 new() { ProductId = product1Id, Quantity = 2, UnitPrice = 100 },
@@ -70,16 +62,17 @@ public class TradeDocumentServiceTests
             }
         });
 
-        Assert.Equal(7, product1.CurrentStock);
-        Assert.Equal(13, product2.CurrentStock);
-        Assert.Equal(2, movements.Count);
+        Assert.Equal(5, product1.CurrentStock);
+        Assert.Equal(10, product2.CurrentStock);
         Assert.NotNull(capturedInvoice);
-        Assert.Equal(InvoiceType.Purchase, capturedInvoice!.Type);
+        Assert.Equal(InvoiceStatus.PendingWarehouse, capturedInvoice!.Status);
+        Assert.Equal(InvoiceType.Purchase, capturedInvoice.Type);
         Assert.Equal(2, capturedInvoice.Lines.Count);
+        Assert.All(capturedInvoice.Lines, l => Assert.Null(l.StockMovementId));
         Assert.Equal("TED-001", capturedInvoice.ExternalInvoiceNumber);
+        Assert.Equal(DocumentKind.Invoice, capturedInvoice.DocumentKind);
         Assert.Equal(350, capturedInvoice.SubTotal);
-        Assert.Equal(2, result.StockMovementIds.Count);
-        _movementRepo.Verify(r => r.AddAsync(It.IsAny<StockMovement>()), Times.Exactly(2));
+        Assert.Empty(result.StockMovementIds);
         _unitOfWork.Verify(u => u.CommitTransactionAsync(default), Times.Once);
     }
 
@@ -93,14 +86,14 @@ public class TradeDocumentServiceTests
             Name = "Tedarikçi",
             Type = CustomerType.Supplier
         });
-        _invoiceRepo.Setup(r => r.ExternalNumberExistsAsync(supplierId, "TED-001")).ReturnsAsync(true);
+        _invoiceRepo.Setup(r => r.ExternalNumberExistsAsync(supplierId, "TED-001", DocumentKind.Invoice)).ReturnsAsync(true);
 
         var service = CreateService();
         await Assert.ThrowsAsync<ConflictException>(() => service.CreatePurchaseDocumentAsync(
             new CreatePurchaseDocumentDto
             {
                 SupplierId = supplierId,
-                SupplierInvoiceNumber = "TED-001",
+                ExternalDocumentNumber = "TED-001",
                 Lines = new List<CreateTradeDocumentLineDto>
                 {
                     new() { ProductId = Guid.NewGuid(), Quantity = 1, UnitPrice = 10 }
@@ -111,7 +104,7 @@ public class TradeDocumentServiceTests
     }
 
     [Fact]
-    public async Task CreateSalesDocumentAsync_InsufficientStock_ThrowsBusinessRuleException()
+    public async Task CreateSalesDocumentAsync_DoesNotCheckStockAtCreate()
     {
         var customerId = Guid.NewGuid();
         var productId = Guid.NewGuid();
@@ -124,21 +117,29 @@ public class TradeDocumentServiceTests
             Type = CustomerType.Customer
         });
         _productRepo.Setup(r => r.GetByIdAsync(productId)).ReturnsAsync(product);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        Invoice? capturedInvoice = null;
+        _invoiceRepo.Setup(r => r.AddAsync(It.IsAny<Invoice>()))
+            .Callback<Invoice>(i => capturedInvoice = i)
+            .Returns(Task.CompletedTask);
 
         var service = CreateService();
-        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateSalesDocumentAsync(
-            new CreateSalesDocumentDto
+        await service.CreateSalesDocumentAsync(new CreateSalesDocumentDto
+        {
+            CustomerId = customerId,
+            Lines = new List<CreateTradeDocumentLineDto>
             {
-                CustomerId = customerId,
-                Lines = new List<CreateTradeDocumentLineDto>
-                {
-                    new() { ProductId = productId, Quantity = 5, UnitPrice = 100 }
-                }
-            }));
+                new() { ProductId = productId, Quantity = 5, UnitPrice = 100 }
+            }
+        });
+
+        Assert.Equal(1, product.CurrentStock);
+        Assert.Equal(InvoiceStatus.PendingWarehouse, capturedInvoice!.Status);
     }
 
     [Fact]
-    public async Task CreateSalesDocumentAsync_CreatesSingleInvoiceWithMultipleLines()
+    public async Task CreateSalesDocumentAsync_CreatesPendingInvoiceWithMultipleLines()
     {
         var customerId = Guid.NewGuid();
         var product1Id = Guid.NewGuid();
@@ -154,7 +155,6 @@ public class TradeDocumentServiceTests
         });
         _productRepo.Setup(r => r.GetByIdAsync(product1Id)).ReturnsAsync(product1);
         _productRepo.Setup(r => r.GetByIdAsync(product2Id)).ReturnsAsync(product2);
-        _invoiceRepo.Setup(r => r.CountAsync()).ReturnsAsync(1);
         _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
 
         Invoice? capturedInvoice = null;
@@ -173,13 +173,58 @@ public class TradeDocumentServiceTests
             }
         });
 
-        Assert.Equal(8, product1.CurrentStock);
-        Assert.Equal(7, product2.CurrentStock);
+        Assert.Equal(10, product1.CurrentStock);
+        Assert.Equal(8, product2.CurrentStock);
         Assert.NotNull(capturedInvoice);
-        Assert.Equal(InvoiceType.Sales, capturedInvoice!.Type);
+        Assert.Equal(InvoiceStatus.PendingWarehouse, capturedInvoice!.Status);
+        Assert.Equal(InvoiceType.Sales, capturedInvoice.Type);
         Assert.Null(capturedInvoice.ExternalInvoiceNumber);
         Assert.Equal(2, capturedInvoice.Lines.Count);
         Assert.Equal(280, capturedInvoice.SubTotal);
         Assert.Equal(2, result.Lines.Count);
+        Assert.Empty(result.StockMovementIds);
+    }
+
+    [Fact]
+    public async Task CreatePurchaseDocumentAsync_Waybill_UsesAirPrefixAndPendingStatus()
+    {
+        var supplierId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Ürün", CurrentStock = 1 };
+
+        _customerRepo.Setup(r => r.GetByIdAsync(supplierId)).ReturnsAsync(new Customer
+        {
+            Id = supplierId,
+            Name = "Tedarikçi",
+            Type = CustomerType.Supplier
+        });
+        _productRepo.Setup(r => r.GetByIdAsync(productId)).ReturnsAsync(product);
+        _invoiceRepo.Setup(r => r.ExternalNumberExistsAsync(supplierId, "IRS-99", DocumentKind.Waybill)).ReturnsAsync(false);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        Invoice? capturedInvoice = null;
+        _invoiceRepo.Setup(r => r.AddAsync(It.IsAny<Invoice>()))
+            .Callback<Invoice>(i => capturedInvoice = i)
+            .Returns(Task.CompletedTask);
+
+        var service = CreateService();
+        var result = await service.CreatePurchaseDocumentAsync(new CreatePurchaseDocumentDto
+        {
+            SupplierId = supplierId,
+            DocumentKind = DocumentKind.Waybill,
+            ExternalDocumentNumber = "IRS-99",
+            Lines = new List<CreateTradeDocumentLineDto>
+            {
+                new() { ProductId = productId, Quantity = 1, UnitPrice = 40 }
+            }
+        });
+
+        Assert.Equal(1, product.CurrentStock);
+        Assert.NotNull(capturedInvoice);
+        Assert.Equal(InvoiceStatus.PendingWarehouse, capturedInvoice!.Status);
+        Assert.Equal(DocumentKind.Waybill, capturedInvoice.DocumentKind);
+        Assert.Equal("IRS-99", capturedInvoice.ExternalInvoiceNumber);
+        Assert.StartsWith("AIR-", capturedInvoice.InvoiceNumber);
+        Assert.Equal(DocumentKind.Waybill, result.DocumentKind);
     }
 }

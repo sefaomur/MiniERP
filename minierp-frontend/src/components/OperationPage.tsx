@@ -42,7 +42,6 @@ export const OperationPage = ({ category, pageTitle, buttonLabel, modalTitle, em
       <MovementFormModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
-        category={category}
         title={modalTitle}
       />
     </div>

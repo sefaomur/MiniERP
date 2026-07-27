@@ -11,12 +11,15 @@ public class InvoiceDto
     public Guid CustomerId { get; set; }
     public string CustomerName { get; set; } = string.Empty;
     public InvoiceType Type { get; set; }
+    public DocumentKind DocumentKind { get; set; }
     public InvoiceStatus Status { get; set; }
     public DateTime IssueDate { get; set; }
     public decimal SubTotal { get; set; }
     public decimal TaxTotal { get; set; }
     public decimal GrandTotal { get; set; }
     public string? Description { get; set; }
+    public Guid? SourceWaybillId { get; set; }
+    public string? SourceWaybillNumber { get; set; }
     public DateTime CreatedAt { get; set; }
     public List<InvoiceLineDto> Lines { get; set; } = new();
 }

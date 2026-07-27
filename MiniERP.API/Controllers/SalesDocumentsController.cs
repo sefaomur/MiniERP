@@ -28,6 +28,10 @@ public class SalesDocumentsController : ControllerBase
     {
         await _validator.ValidateAndThrowAsync(dto);
         var result = await _service.CreateSalesDocumentAsync(dto);
-        return CreatedAtAction(nameof(Create), new { id = result.InvoiceId }, result);
+        return CreatedAtAction(
+            nameof(InvoicesController.GetById),
+            "Invoices",
+            new { id = result.InvoiceId },
+            result);
     }
 }

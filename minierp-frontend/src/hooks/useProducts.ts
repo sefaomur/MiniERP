@@ -1,7 +1,7 @@
 // src/hooks/useProducts.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import type { Product, CreateProductDto, UpdateProductDto } from '../types';
+import type { Product, CreateProductDto, UpdateProductDto, InventoryLot } from '../types';
 
 // 1. Ürünleri Listeleme (GET)
 export const useProducts = () => {
@@ -13,6 +13,16 @@ export const useProducts = () => {
     },
   });
 };
+
+export const useProductLots = (productId: string | null) =>
+  useQuery({
+    queryKey: ['productLots', productId],
+    queryFn: async () => {
+      const response = await api.get<InventoryLot[]>(`/Products/${productId}/lots`);
+      return response.data;
+    },
+    enabled: !!productId,
+  });
 
 // 2. Yeni Ürün Ekleme (POST)
 export const useCreateProduct = () => {
@@ -53,9 +63,9 @@ export const useUpdateProduct = () => {
       const response = await api.put<Product>(`/Products/${id}`, data);
       return response.data;
     },
-    onSuccess: () => {
-      // Başarılı olursa tabloyu yenile
+    onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['productLots', variables.id] });
     },
   });
 };

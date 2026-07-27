@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 
 namespace MiniERP.Infrastructure.Persistence;
@@ -38,6 +40,16 @@ public class UnitOfWork : IUnitOfWork
         }
     }
 
-    public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-        _context.SaveChangesAsync(cancellationToken);
+    public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new BusinessRuleException(
+                "Kayıt başka bir işlem tarafından güncellendi. Lütfen tekrar deneyin.");
+        }
+    }
 }
