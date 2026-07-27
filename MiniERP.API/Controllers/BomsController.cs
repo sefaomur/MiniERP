@@ -23,6 +23,7 @@ public class BomsController : ControllerBase
     }
 
     [HttpGet("by-product/{productId:guid}")]
+    [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Production}")]
     public async Task<IActionResult> GetByProduct(Guid productId)
     {
         var result = await _service.GetByProductIdAsync(productId);

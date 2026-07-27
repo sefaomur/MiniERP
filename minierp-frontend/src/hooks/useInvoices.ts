@@ -41,12 +41,15 @@ export const useApproveWarehouse = () => {
     mutationFn: async ({
       id,
       lineLots,
+      warehouseId,
     }: {
       id: string;
       lineLots?: { invoiceLineId: string; lotNumber: string; expiryDate?: string | null }[];
+      warehouseId?: string | null;
     }) => {
       const response = await api.post<Invoice>(`/Invoices/${id}/warehouse-approve`, {
         lineLots: lineLots ?? [],
+        warehouseId: warehouseId ?? null,
       });
       return response.data;
     },

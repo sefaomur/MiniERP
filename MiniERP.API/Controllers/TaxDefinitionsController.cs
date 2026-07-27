@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.API.Extensions;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.TaxDefinition;
 using MiniERP.Application.Services.Interfaces;
 
@@ -27,16 +28,18 @@ public class TaxDefinitionsController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing},{RoleNames.Accounting}")]
     public async Task<IActionResult> GetAll() => Ok(await _service.GetAllAsync());
 
     [HttpGet("{id}")]
+    [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing},{RoleNames.Accounting}")]
     public async Task<IActionResult> GetById(Guid id)
     {
         var result = await _service.GetByIdAsync(id);
         return result == null ? NotFound() : Ok(result);
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPost]
     public async Task<IActionResult> Create(CreateTaxDefinitionDto dto)
     {
@@ -45,7 +48,7 @@ public class TaxDefinitionsController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(Guid id, UpdateTaxDefinitionDto dto)
     {
@@ -54,7 +57,7 @@ public class TaxDefinitionsController : ControllerBase
         return NoContent();
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(Guid id)
     {

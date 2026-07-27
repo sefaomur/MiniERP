@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.ProductAttribute;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.API.Extensions;
@@ -37,7 +38,7 @@ public class ProductAttributesController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Create([FromBody] CreateProductAttributeDto dto)
     {
         await _createValidator.ValidateAndThrowAsync(dto);
@@ -46,7 +47,7 @@ public class ProductAttributesController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateProductAttributeDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
@@ -55,7 +56,7 @@ public class ProductAttributesController : ControllerBase
     }
 
     [HttpDelete("{id}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Delete(Guid id)
     {
         await _service.DeleteAsync(id);

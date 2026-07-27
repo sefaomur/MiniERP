@@ -22,6 +22,7 @@ export const ProductLotsModal = ({ product, onClose }: ProductLotsModalProps) =>
           <table className="w-full text-left text-sm text-slate-600">
             <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
               <tr>
+                <th className="p-3 font-semibold">Depo</th>
                 <th className="p-3 font-semibold">Parti No</th>
                 <th className="p-3 font-semibold">Miktar</th>
                 <th className="p-3 font-semibold">SKT</th>
@@ -30,6 +31,7 @@ export const ProductLotsModal = ({ product, onClose }: ProductLotsModalProps) =>
             <tbody className="divide-y divide-slate-100">
               {lots!.map(lot => (
                 <tr key={lot.id}>
+                  <td className="p-3">{lot.warehouseName || '—'}</td>
                   <td className="p-3 font-mono text-slate-800">{lot.lotNumber}</td>
                   <td className="p-3 font-medium">{lot.quantity}</td>
                   <td className="p-3">

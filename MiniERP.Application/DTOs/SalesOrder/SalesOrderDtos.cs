@@ -9,6 +9,7 @@ public class SalesOrderLineDto
     public string ProductName { get; set; } = string.Empty;
     public string Sku { get; set; } = string.Empty;
     public int Quantity { get; set; }
+    public int ReservedQuantity { get; set; }
     public decimal UnitPrice { get; set; }
     public decimal LineTotal { get; set; }
 }
@@ -22,6 +23,8 @@ public class SalesOrderDto
     public DateTime OrderDate { get; set; }
     public SalesOrderStatus Status { get; set; }
     public string? Description { get; set; }
+    public Guid? WarehouseId { get; set; }
+    public string? WarehouseName { get; set; }
     public Guid? FulfilledInvoiceId { get; set; }
     public string? FulfilledInvoiceNumber { get; set; }
     public List<SalesOrderLineDto> Lines { get; set; } = new();
@@ -39,6 +42,8 @@ public class CreateSalesOrderDto
     public Guid CustomerId { get; set; }
     public DateTime? OrderDate { get; set; }
     public string? Description { get; set; }
+    /// <summary>Boşsa onayda varsayılan depo kullanılır.</summary>
+    public Guid? WarehouseId { get; set; }
     public List<UpsertSalesOrderLineDto> Lines { get; set; } = new();
 }
 
@@ -47,6 +52,7 @@ public class UpdateSalesOrderDto
     public Guid CustomerId { get; set; }
     public DateTime OrderDate { get; set; }
     public string? Description { get; set; }
+    public Guid? WarehouseId { get; set; }
     public List<UpsertSalesOrderLineDto> Lines { get; set; } = new();
 }
 
@@ -64,7 +70,11 @@ public class SalesOrderAvailabilityLineDto
     public string ProductName { get; set; } = string.Empty;
     public string Sku { get; set; } = string.Empty;
     public int OrderedQty { get; set; }
+    /// <summary>Depodaki fiziksel stok.</summary>
     public int CurrentStock { get; set; }
+    /// <summary>ATP = fiziksel - diğer rezervasyonlar (+ bu siparişin rezervasyonu dahil edilir).</summary>
+    public int AvailableQty { get; set; }
+    public int ReservedQty { get; set; }
     public int ShortageQty { get; set; }
     public bool CanProduce { get; set; }
     public SuggestedStockAction SuggestedAction { get; set; }
@@ -73,5 +83,7 @@ public class SalesOrderAvailabilityLineDto
 public class SalesOrderAvailabilityDto
 {
     public Guid SalesOrderId { get; set; }
+    public Guid? WarehouseId { get; set; }
+    public string? WarehouseName { get; set; }
     public List<SalesOrderAvailabilityLineDto> Lines { get; set; } = new();
 }

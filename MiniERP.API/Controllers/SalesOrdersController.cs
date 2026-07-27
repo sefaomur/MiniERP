@@ -1,12 +1,13 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.SalesOrder;
 using MiniERP.Application.Services.Interfaces;
 
 namespace MiniERP.API.Controllers;
 
-[Authorize]
+[Authorize(Roles = RoleNames.SalesOps)]
 [ApiController]
 [Route("api/sales-orders")]
 public class SalesOrdersController : ControllerBase

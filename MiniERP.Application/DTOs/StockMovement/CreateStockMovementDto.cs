@@ -22,4 +22,6 @@ public class CreateStockMovementDto
     /// <summary>Lot takibi açık üründe giriş/çıkış için lot numarası (çıkışta boş = FEFO).</summary>
     public string? LotNumber { get; set; }
     public DateTime? ExpiryDate { get; set; }
+    /// <summary>Boşsa varsayılan depo kullanılır.</summary>
+    public Guid? WarehouseId { get; set; }
 }

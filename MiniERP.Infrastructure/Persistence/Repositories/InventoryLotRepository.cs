@@ -8,29 +8,31 @@ public class InventoryLotRepository : IInventoryLotRepository
 {
     private readonly ApplicationDbContext _context;
 
-    public InventoryLotRepository(ApplicationDbContext context)
-    {
-        _context = context;
-    }
+    public InventoryLotRepository(ApplicationDbContext context) => _context = context;
 
     public async Task<IReadOnlyList<InventoryLot>> GetByProductIdAsync(Guid productId) =>
         await _context.InventoryLots
+            .Include(l => l.Warehouse)
             .Where(l => l.ProductId == productId)
-            .OrderBy(l => l.ExpiryDate == null)
+            .OrderBy(l => l.Warehouse!.Name)
+            .ThenBy(l => l.ExpiryDate == null)
             .ThenBy(l => l.ExpiryDate)
             .ThenBy(l => l.CreatedAt)
             .ToListAsync();
 
-    public async Task<InventoryLot?> GetByProductAndLotNumberAsync(Guid productId, string lotNumber)
+    public async Task<InventoryLot?> GetByProductWarehouseAndLotAsync(Guid productId, Guid warehouseId, string lotNumber)
     {
         var normalized = lotNumber.Trim();
         return await _context.InventoryLots
-            .FirstOrDefaultAsync(l => l.ProductId == productId && l.LotNumber == normalized);
+            .FirstOrDefaultAsync(l =>
+                l.ProductId == productId &&
+                l.WarehouseId == warehouseId &&
+                l.LotNumber == normalized);
     }
 
-    public async Task<IReadOnlyList<InventoryLot>> GetAvailableFefoAsync(Guid productId) =>
+    public async Task<IReadOnlyList<InventoryLot>> GetAvailableFefoAsync(Guid productId, Guid warehouseId) =>
         await _context.InventoryLots
-            .Where(l => l.ProductId == productId && l.Quantity > 0)
+            .Where(l => l.ProductId == productId && l.WarehouseId == warehouseId && l.Quantity > 0)
             .OrderBy(l => l.ExpiryDate == null)
             .ThenBy(l => l.ExpiryDate)
             .ThenBy(l => l.CreatedAt)

@@ -1,10 +1,11 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniERP.Application.Common;
 using MiniERP.Application.Services.Interfaces;
 
 namespace MiniERP.API.Controllers;
 
-[Authorize]
+[Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing},{RoleNames.Production},{RoleNames.Accounting}")]
 [ApiController]
 [Route("api/[controller]")]
 public class DashboardController : ControllerBase

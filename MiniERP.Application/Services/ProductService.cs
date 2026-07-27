@@ -14,19 +14,22 @@ public class ProductService : IProductService
     private readonly ICustomerProductPriceRepository _customerProductPriceRepository;
     private readonly IBomRepository _bomRepository;
     private readonly IInventoryLotRepository _lotRepository;
+    private readonly IWarehouseService _warehouseService;
 
     public ProductService(
         IProductRepository productRepository,
         IStockMovementRepository stockMovementRepository,
         ICustomerProductPriceRepository customerProductPriceRepository,
         IBomRepository bomRepository,
-        IInventoryLotRepository lotRepository)
+        IInventoryLotRepository lotRepository,
+        IWarehouseService warehouseService)
     {
         _productRepository = productRepository;
         _stockMovementRepository = stockMovementRepository;
         _customerProductPriceRepository = customerProductPriceRepository;
         _bomRepository = bomRepository;
         _lotRepository = lotRepository;
+        _warehouseService = warehouseService;
     }
 
     public async Task<IEnumerable<ProductDto>> GetAllProductsAsync()
@@ -92,9 +95,11 @@ public class ProductService : IProductService
             var existing = await _lotRepository.GetByProductIdAsync(product.Id);
             if (existing.Count == 0)
             {
+                var warehouseId = await _warehouseService.ResolveWarehouseIdAsync(null);
                 await _lotRepository.AddAsync(new InventoryLot
                 {
                     ProductId = product.Id,
+                    WarehouseId = warehouseId,
                     LotNumber = "ACILIS",
                     Quantity = product.CurrentStock
                 });
@@ -135,6 +140,8 @@ public class ProductService : IProductService
         {
             Id = l.Id,
             ProductId = l.ProductId,
+            WarehouseId = l.WarehouseId,
+            WarehouseName = l.Warehouse?.Name ?? "",
             LotNumber = l.LotNumber,
             Quantity = l.Quantity,
             ExpiryDate = l.ExpiryDate,

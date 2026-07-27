@@ -25,6 +25,8 @@ public class InventoryLotDto
 {
     public Guid Id { get; set; }
     public Guid ProductId { get; set; }
+    public Guid WarehouseId { get; set; }
+    public string WarehouseName { get; set; } = string.Empty;
     public string LotNumber { get; set; } = string.Empty;
     public int Quantity { get; set; }
     public DateTime? ExpiryDate { get; set; }

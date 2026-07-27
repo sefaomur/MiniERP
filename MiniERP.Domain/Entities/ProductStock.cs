@@ -1,0 +1,19 @@
+using MiniERP.Domain.Common;
+
+namespace MiniERP.Domain.Entities;
+
+/// <summary>Ürün × depo stok bakiyesi — fiziksel stokun kaynağı.</summary>
+public class ProductStock : BaseEntity, IMustHaveTenant
+{
+    public string TenantId { get; set; } = string.Empty;
+    public Guid ProductId { get; set; }
+    public Product? Product { get; set; }
+    public Guid WarehouseId { get; set; }
+    public Warehouse? Warehouse { get; set; }
+    /// <summary>Fiziksel stok (on-hand).</summary>
+    public int Quantity { get; set; }
+    /// <summary>Onaylı sipariş rezervasyonu; ATP = Quantity - ReservedQuantity.</summary>
+    public int ReservedQuantity { get; set; }
+
+    public int AvailableQuantity => Quantity - ReservedQuantity;
+}

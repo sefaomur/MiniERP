@@ -15,7 +15,12 @@ public class SalesOrderService : ISalesOrderService
     private readonly ICustomerRepository _customerRepository;
     private readonly IProductRepository _productRepository;
     private readonly IBomRepository _bomRepository;
+    private readonly IProductStockRepository _stockRepository;
     private readonly ITradeDocumentService _tradeDocumentService;
+    private readonly IDocumentNumberService _documentNumbers;
+    private readonly IAuditService _auditService;
+    private readonly IWarehouseService _warehouseService;
+    private readonly ILotStockService _lotStockService;
     private readonly IUnitOfWork _unitOfWork;
 
     public SalesOrderService(
@@ -23,14 +28,24 @@ public class SalesOrderService : ISalesOrderService
         ICustomerRepository customerRepository,
         IProductRepository productRepository,
         IBomRepository bomRepository,
+        IProductStockRepository stockRepository,
         ITradeDocumentService tradeDocumentService,
+        IDocumentNumberService documentNumbers,
+        IAuditService auditService,
+        IWarehouseService warehouseService,
+        ILotStockService lotStockService,
         IUnitOfWork unitOfWork)
     {
         _orderRepository = orderRepository;
         _customerRepository = customerRepository;
         _productRepository = productRepository;
         _bomRepository = bomRepository;
+        _stockRepository = stockRepository;
         _tradeDocumentService = tradeDocumentService;
+        _documentNumbers = documentNumbers;
+        _auditService = auditService;
+        _warehouseService = warehouseService;
+        _lotStockService = lotStockService;
         _unitOfWork = unitOfWork;
     }
 
@@ -50,18 +65,28 @@ public class SalesOrderService : ISalesOrderService
     {
         await ValidateCustomerAsync(dto.CustomerId);
         var lines = await BuildLinesAsync(dto.Lines);
+        Guid? warehouseId = null;
+        if (dto.WarehouseId.HasValue)
+            warehouseId = await _warehouseService.ResolveWarehouseIdAsync(dto.WarehouseId);
 
         var order = new SalesOrder
         {
-            OrderNumber = InvoiceNumberGenerator.Create("SIP"),
+            OrderNumber = await _documentNumbers.NextAsync(DocumentTypes.SalesOrder),
             CustomerId = dto.CustomerId,
             OrderDate = dto.OrderDate?.ToUniversalTime() ?? DateTime.UtcNow,
             Status = SalesOrderStatus.Draft,
             Description = dto.Description,
+            WarehouseId = warehouseId,
             Lines = lines
         };
 
         await _orderRepository.AddAsync(order);
+        await _auditService.LogAsync(
+            AuditActions.Created,
+            AuditEntityTypes.SalesOrder,
+            order.Id,
+            order.OrderNumber,
+            "Satış siparişi oluşturuldu.");
         await _unitOfWork.SaveChangesAsync();
 
         return await GetByIdAsync(order.Id)
@@ -82,6 +107,9 @@ public class SalesOrderService : ISalesOrderService
         order.CustomerId = dto.CustomerId;
         order.OrderDate = dto.OrderDate.ToUniversalTime();
         order.Description = dto.Description;
+        order.WarehouseId = dto.WarehouseId.HasValue
+            ? await _warehouseService.ResolveWarehouseIdAsync(dto.WarehouseId)
+            : null;
 
         _orderRepository.RemoveLines(order.Lines.ToList());
         order.Lines.Clear();
@@ -107,6 +135,12 @@ public class SalesOrderService : ISalesOrderService
             throw new BusinessRuleException("Yalnızca taslak siparişler silinebilir.");
 
         _orderRepository.Remove(order);
+        await _auditService.LogAsync(
+            AuditActions.Deleted,
+            AuditEntityTypes.SalesOrder,
+            order.Id,
+            order.OrderNumber,
+            "Taslak satış siparişi silindi.");
         await _unitOfWork.SaveChangesAsync();
     }
 
@@ -120,9 +154,45 @@ public class SalesOrderService : ISalesOrderService
         if (order.Lines.Count == 0)
             throw new BusinessRuleException("Siparişte en az bir satır olmalıdır.");
 
-        order.Status = SalesOrderStatus.Confirmed;
-        await _unitOfWork.SaveChangesAsync();
-        return MapToDto(order);
+        var warehouseId = await _warehouseService.ResolveWarehouseIdAsync(order.WarehouseId);
+
+        // Aynı ürün birden fazla satırdaysa ATP'yi toplam talep üzerinden kontrol et
+        var demandByProduct = order.Lines
+            .GroupBy(l => l.ProductId)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+            .ToList();
+
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            foreach (var demand in demandByProduct)
+            {
+                var product = await _productRepository.GetByIdAsync(demand.ProductId)
+                    ?? throw new NotFoundException($"Ürün bulunamadı: {demand.ProductId}");
+                await _lotStockService.ReserveAsync(product, warehouseId, demand.Qty);
+            }
+
+            foreach (var line in order.Lines)
+                line.ReservedQuantity = line.Quantity;
+
+            order.WarehouseId = warehouseId;
+            order.Status = SalesOrderStatus.Confirmed;
+            await _auditService.LogAsync(
+                AuditActions.Confirmed,
+                AuditEntityTypes.SalesOrder,
+                order.Id,
+                order.OrderNumber,
+                "Satış siparişi onaylandı; stok rezerve edildi.");
+            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.CommitTransactionAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync();
+            throw;
+        }
+
+        return await GetByIdAsync(order.Id) ?? MapToDto(order);
     }
 
     public async Task<SalesOrderDto> CancelAsync(Guid id)
@@ -133,11 +203,29 @@ public class SalesOrderService : ISalesOrderService
         if (order.Status == SalesOrderStatus.Cancelled)
             throw new BusinessRuleException("Sipariş zaten iptal edilmiş.");
         if (order.Status == SalesOrderStatus.Fulfilled)
-            throw new BusinessRuleException("Sevk edilmiş sipariş iptal edilemez.");
+            throw new BusinessRuleException("Sevk edilmiş sipariş iptal edilemez. Önce irsaliyeyi silin veya depo onayını bekleyin.");
 
-        order.Status = SalesOrderStatus.Cancelled;
-        await _unitOfWork.SaveChangesAsync();
-        return MapToDto(order);
+        await _unitOfWork.BeginTransactionAsync();
+        try
+        {
+            await ReleaseOrderReservationsAsync(order);
+            order.Status = SalesOrderStatus.Cancelled;
+            await _auditService.LogAsync(
+                AuditActions.Cancelled,
+                AuditEntityTypes.SalesOrder,
+                order.Id,
+                order.OrderNumber,
+                "Satış siparişi iptal edildi; rezervasyon serbest bırakıldı.");
+            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.CommitTransactionAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync();
+            throw;
+        }
+
+        return await GetByIdAsync(order.Id) ?? MapToDto(order);
     }
 
     public async Task<SalesOrderDto> FulfillAsync(Guid id)
@@ -171,6 +259,12 @@ public class SalesOrderService : ISalesOrderService
 
         order.FulfilledInvoiceId = document.InvoiceId;
         order.Status = SalesOrderStatus.Fulfilled;
+        await _auditService.LogAsync(
+            AuditActions.Fulfilled,
+            AuditEntityTypes.SalesOrder,
+            order.Id,
+            order.OrderNumber,
+            $"Sipariş sevk edildi → {document.InvoiceNumber} (rezervasyon depo onayına kadar korunur)");
         await _unitOfWork.SaveChangesAsync();
 
         return await GetByIdAsync(order.Id)
@@ -182,6 +276,9 @@ public class SalesOrderService : ISalesOrderService
         var order = await _orderRepository.GetByIdAsync(id)
             ?? throw new NotFoundException("Sipariş bulunamadı.");
 
+        var warehouseId = await _warehouseService.ResolveWarehouseIdAsync(order.WarehouseId);
+        var warehouse = await _warehouseService.GetByIdAsync(warehouseId);
+
         var lines = new List<SalesOrderAvailabilityLineDto>();
         foreach (var line in order.Lines)
         {
@@ -189,8 +286,13 @@ public class SalesOrderService : ISalesOrderService
                 ?? await _productRepository.GetByIdAsync(line.ProductId)
                 ?? throw new NotFoundException($"Ürün bulunamadı: {line.ProductId}");
 
-            var stock = product.CurrentStock;
-            var shortage = Math.Max(0, line.Quantity - stock);
+            var balance = await _stockRepository.GetAsync(product.Id, warehouseId);
+            var onHand = balance?.Quantity ?? 0;
+            var reservedTotal = balance?.ReservedQuantity ?? 0;
+            var free = onHand - reservedTotal;
+            // Bu sipariş zaten rezerve ettiyse kendi payını ATP'ye ekle
+            var availableForThisOrder = free + line.ReservedQuantity;
+            var shortage = Math.Max(0, line.Quantity - availableForThisOrder);
             var bom = await _bomRepository.GetByProductIdAsync(product.Id);
             var canProduce = shortage > 0
                 && bom != null
@@ -210,7 +312,9 @@ public class SalesOrderService : ISalesOrderService
                 ProductName = product.Name,
                 Sku = product.Sku,
                 OrderedQty = line.Quantity,
-                CurrentStock = stock,
+                CurrentStock = onHand,
+                AvailableQty = availableForThisOrder,
+                ReservedQty = reservedTotal,
                 ShortageQty = shortage,
                 CanProduce = canProduce,
                 SuggestedAction = action
@@ -220,8 +324,32 @@ public class SalesOrderService : ISalesOrderService
         return new SalesOrderAvailabilityDto
         {
             SalesOrderId = order.Id,
+            WarehouseId = warehouseId,
+            WarehouseName = warehouse?.Name,
             Lines = lines
         };
+    }
+
+    private async Task ReleaseOrderReservationsAsync(SalesOrder order)
+    {
+        if (!order.WarehouseId.HasValue)
+            return;
+
+        var warehouseId = order.WarehouseId.Value;
+        var byProduct = order.Lines
+            .Where(l => l.ReservedQuantity > 0)
+            .GroupBy(l => l.ProductId)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.ReservedQuantity) });
+
+        foreach (var group in byProduct)
+        {
+            var product = await _productRepository.GetByIdAsync(group.ProductId)
+                ?? throw new NotFoundException($"Ürün bulunamadı: {group.ProductId}");
+            await _lotStockService.ReleaseAsync(product, warehouseId, group.Qty);
+        }
+
+        foreach (var line in order.Lines)
+            line.ReservedQuantity = 0;
     }
 
     private async Task ValidateCustomerAsync(Guid customerId)
@@ -271,6 +399,8 @@ public class SalesOrderService : ISalesOrderService
         OrderDate = order.OrderDate,
         Status = order.Status,
         Description = order.Description,
+        WarehouseId = order.WarehouseId,
+        WarehouseName = order.Warehouse?.Name,
         FulfilledInvoiceId = order.FulfilledInvoiceId,
         FulfilledInvoiceNumber = order.FulfilledInvoice?.InvoiceNumber,
         Lines = order.Lines.Select(l => new SalesOrderLineDto
@@ -280,6 +410,7 @@ public class SalesOrderService : ISalesOrderService
             ProductName = l.Product?.Name ?? "Bilinmiyor",
             Sku = l.Product?.Sku ?? "",
             Quantity = l.Quantity,
+            ReservedQuantity = l.ReservedQuantity,
             UnitPrice = l.UnitPrice,
             LineTotal = l.Quantity * l.UnitPrice
         }).ToList()

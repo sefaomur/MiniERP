@@ -1,13 +1,14 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.Customer;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.API.Extensions;
 
 namespace MiniERP.API.Controllers;
 
-[Authorize]
+[Authorize(Roles = RoleNames.CustomerOps)]
 [ApiController]
 [Route("api/[controller]")]
 public class CustomersController : ControllerBase
@@ -37,6 +38,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing}")]
     public async Task<IActionResult> Create([FromBody] CreateCustomerDto dto)
     {
         await _createValidator.ValidateAndThrowAsync(dto);
@@ -45,6 +47,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing}")]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateCustomerDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
@@ -53,6 +56,7 @@ public class CustomersController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Delete(Guid id)
     {
         await _customerService.DeleteAsync(id);

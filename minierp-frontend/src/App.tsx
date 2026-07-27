@@ -5,6 +5,7 @@ import { Dashboard } from './pages/Dashboard';
 import { ProductList } from './pages/ProductList';
 import { CustomerList } from './pages/CustomerList';
 import { Purchases } from './pages/Purchases';
+import { PurchaseOrders } from './pages/PurchaseOrders';
 import { Sales } from './pages/Sales';
 import { Orders } from './pages/Orders';
 import { ProductionOrders } from './pages/ProductionOrders';
@@ -16,25 +17,27 @@ import { CategoryList } from './pages/CategoryList';
 import { ProductAttributeList } from './pages/ProductAttributeList';
 import { OperationList } from './pages/OperationList';
 import { TaxDefinitionList } from './pages/TaxDefinitionList';
+import { UserList } from './pages/UserList';
+import { WarehouseList } from './pages/WarehouseList';
+import { StockTransfers } from './pages/StockTransfers';
+import { Planning } from './pages/Planning';
 import { Login } from './pages/Login';
+import { canAccessPath, defaultHomePath, getStoredUser } from './auth/roles';
 
 const queryClient = new QueryClient();
 
-function getUserRole(): string {
-  try {
-    const userStr = localStorage.getItem('user');
-    if (!userStr) return '';
-    const user = JSON.parse(userStr);
-    return user?.role || user?.Role || '';
-  } catch {
-    return '';
+function RoleRoute({ path, element }: { path: string; element: React.ReactNode }) {
+  const role = getStoredUser()?.role || '';
+  if (!canAccessPath(role, path)) {
+    return <Navigate to={defaultHomePath(role)} replace />;
   }
+  return <>{element}</>;
 }
 
 function App() {
   const token = localStorage.getItem('token');
-  const role = getUserRole();
-  const isWarehouse = role === 'Warehouse';
+  const role = getStoredUser()?.role || '';
+  const home = defaultHomePath(role);
 
   const content = !token ? (
     <Login />
@@ -43,41 +46,35 @@ function App() {
       <div className="flex h-screen bg-slate-50">
         <Sidebar />
         <main className="flex-1 overflow-y-auto p-8">
-          {isWarehouse ? (
-            <Routes>
-              <Route path="/warehouse" element={<Warehouse />} />
-              <Route path="*" element={<Navigate to="/warehouse" replace />} />
-            </Routes>
-          ) : (
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/products" element={<ProductList />} />
-              <Route path="/customers" element={<CustomerList />} />
-              <Route path="/purchases" element={<Purchases />} />
-              <Route path="/sales" element={<Sales />} />
-              <Route path="/orders" element={<Orders />} />
-              <Route path="/production-orders" element={<ProductionOrders />} />
-              <Route path="/warehouse" element={<Warehouse />} />
-              <Route path="/adjustments" element={<Adjustments />} />
-              <Route path="/movements" element={<ProductMovements />} />
-              <Route path="/invoices" element={<Invoices />} />
-              <Route path="/categories" element={<CategoryList />} />
-              <Route path="/attributes" element={<ProductAttributeList />} />
-              <Route path="/operations" element={<OperationList />} />
-              <Route path="/taxes" element={<TaxDefinitionList />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          )}
+          <Routes>
+            <Route path="/" element={<RoleRoute path="/" element={<Dashboard />} />} />
+            <Route path="/products" element={<RoleRoute path="/products" element={<ProductList />} />} />
+            <Route path="/customers" element={<RoleRoute path="/customers" element={<CustomerList />} />} />
+            <Route path="/purchases" element={<RoleRoute path="/purchases" element={<Purchases />} />} />
+            <Route path="/purchase-orders" element={<RoleRoute path="/purchase-orders" element={<PurchaseOrders />} />} />
+            <Route path="/sales" element={<RoleRoute path="/sales" element={<Sales />} />} />
+            <Route path="/orders" element={<RoleRoute path="/orders" element={<Orders />} />} />
+            <Route path="/planning" element={<RoleRoute path="/planning" element={<Planning />} />} />
+            <Route path="/production-orders" element={<RoleRoute path="/production-orders" element={<ProductionOrders />} />} />
+            <Route path="/warehouse" element={<RoleRoute path="/warehouse" element={<Warehouse />} />} />
+            <Route path="/warehouses" element={<RoleRoute path="/warehouses" element={<WarehouseList />} />} />
+            <Route path="/stock-transfers" element={<RoleRoute path="/stock-transfers" element={<StockTransfers />} />} />
+            <Route path="/adjustments" element={<RoleRoute path="/adjustments" element={<Adjustments />} />} />
+            <Route path="/movements" element={<RoleRoute path="/movements" element={<ProductMovements />} />} />
+            <Route path="/invoices" element={<RoleRoute path="/invoices" element={<Invoices />} />} />
+            <Route path="/categories" element={<RoleRoute path="/categories" element={<CategoryList />} />} />
+            <Route path="/attributes" element={<RoleRoute path="/attributes" element={<ProductAttributeList />} />} />
+            <Route path="/operations" element={<RoleRoute path="/operations" element={<OperationList />} />} />
+            <Route path="/taxes" element={<RoleRoute path="/taxes" element={<TaxDefinitionList />} />} />
+            <Route path="/users" element={<RoleRoute path="/users" element={<UserList />} />} />
+            <Route path="*" element={<Navigate to={home} replace />} />
+          </Routes>
         </main>
       </div>
     </BrowserRouter>
   );
 
-  return (
-    <QueryClientProvider client={queryClient}>
-      {content}
-    </QueryClientProvider>
-  );
+  return <QueryClientProvider client={queryClient}>{content}</QueryClientProvider>;
 }
 
 export default App;

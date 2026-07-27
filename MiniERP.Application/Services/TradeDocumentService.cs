@@ -15,6 +15,8 @@ public class TradeDocumentService : ITradeDocumentService
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly ICustomerRepository _customerRepository;
     private readonly ITaxDefinitionRepository _taxDefinitionRepository;
+    private readonly IDocumentNumberService _documentNumbers;
+    private readonly IAuditService _auditService;
     private readonly IUnitOfWork _unitOfWork;
 
     public TradeDocumentService(
@@ -22,19 +24,23 @@ public class TradeDocumentService : ITradeDocumentService
         IInvoiceRepository invoiceRepository,
         ICustomerRepository customerRepository,
         ITaxDefinitionRepository taxDefinitionRepository,
+        IDocumentNumberService documentNumbers,
+        IAuditService auditService,
         IUnitOfWork unitOfWork)
     {
         _productRepository = productRepository;
         _invoiceRepository = invoiceRepository;
         _customerRepository = customerRepository;
         _taxDefinitionRepository = taxDefinitionRepository;
+        _documentNumbers = documentNumbers;
+        _auditService = auditService;
         _unitOfWork = unitOfWork;
     }
 
     public Task<TradeDocumentDto> CreatePurchaseDocumentAsync(CreatePurchaseDocumentDto dto)
     {
         var kind = dto.DocumentKind;
-        var prefix = kind == DocumentKind.Waybill ? "AIR" : "ALS";
+        var prefix = kind == DocumentKind.Waybill ? DocumentTypes.PurchaseWaybill : DocumentTypes.PurchaseInvoice;
         return CreateDocumentAsync(
             dto.SupplierId,
             CustomerType.Supplier,
@@ -52,7 +58,7 @@ public class TradeDocumentService : ITradeDocumentService
     public Task<TradeDocumentDto> CreateSalesDocumentAsync(CreateSalesDocumentDto dto)
     {
         var kind = dto.DocumentKind;
-        var prefix = kind == DocumentKind.Waybill ? "SIR" : "SAT";
+        var prefix = kind == DocumentKind.Waybill ? DocumentTypes.SalesWaybill : DocumentTypes.SalesInvoice;
         return CreateDocumentAsync(
             dto.CustomerId,
             CustomerType.Customer,
@@ -101,7 +107,7 @@ public class TradeDocumentService : ITradeDocumentService
         {
             var invoice = new Invoice
             {
-                InvoiceNumber = InvoiceNumberGenerator.Create(invoicePrefix),
+                InvoiceNumber = await _documentNumbers.NextAsync(invoicePrefix),
                 ExternalInvoiceNumber = externalInvoiceNumber,
                 CustomerId = customerId,
                 Type = invoiceType,
@@ -177,6 +183,12 @@ public class TradeDocumentService : ITradeDocumentService
             invoice.GrandTotal = invoice.Lines.Sum(l => l.LineTotal);
 
             await _invoiceRepository.AddAsync(invoice);
+            await _auditService.LogAsync(
+                AuditActions.Created,
+                AuditEntityTypes.Invoice,
+                invoice.Id,
+                invoice.InvoiceNumber,
+                $"{(invoiceType == InvoiceType.Purchase ? "Satın alma" : "Satış")} {(documentKind == DocumentKind.Waybill ? "irsaliyesi" : "faturası")} oluşturuldu.");
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
 

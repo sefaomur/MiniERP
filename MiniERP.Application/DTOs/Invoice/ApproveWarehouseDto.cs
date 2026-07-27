@@ -10,4 +10,6 @@ public class ApproveWarehouseLineLotDto
 public class ApproveWarehouseDto
 {
     public List<ApproveWarehouseLineLotDto> LineLots { get; set; } = new();
+    /// <summary>Boşsa varsayılan depo kullanılır.</summary>
+    public Guid? WarehouseId { get; set; }
 }

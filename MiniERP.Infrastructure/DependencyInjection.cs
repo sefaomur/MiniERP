@@ -5,6 +5,7 @@ using MiniERP.Domain.Common;
 using MiniERP.Infrastructure.Persistence;
 using MiniERP.Infrastructure.Services;
 using MiniERP.Application.Common.Interfaces;
+using MiniERP.Application.Services.Interfaces;
 using MiniERP.Infrastructure.Persistence.Repositories;
 
 
@@ -21,6 +22,9 @@ public static class DependencyInjection
         // 3. Kendi yazdığımız TenantProvider'ı sisteme tanıtıyoruz
         // "Scoped" demek: Gelen her HTTP isteği (Request) için sadece 1 tane nesne üretilsin demektir.
         services.AddScoped<ITenantProvider, HttpContextTenantProvider>();
+        services.AddScoped<ICurrentUserService, CurrentUserService>();
+        services.AddScoped<IDocumentNumberService, DocumentNumberService>();
+        services.AddScoped<IAuditService, AuditService>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IProductRepository, ProductRepository>();
         services.AddScoped<IStockMovementRepository, StockMovementRepository>();
@@ -34,8 +38,12 @@ public static class DependencyInjection
         services.AddScoped<IBomRepository, BomRepository>();
         services.AddScoped<IOperationRepository, OperationRepository>();
         services.AddScoped<ISalesOrderRepository, SalesOrderRepository>();
+        services.AddScoped<IPurchaseOrderRepository, PurchaseOrderRepository>();
         services.AddScoped<IProductionOrderRepository, ProductionOrderRepository>();
         services.AddScoped<IInventoryLotRepository, InventoryLotRepository>();
+        services.AddScoped<IWarehouseRepository, WarehouseRepository>();
+        services.AddScoped<IProductStockRepository, ProductStockRepository>();
+        services.AddScoped<IStockTransferRepository, StockTransferRepository>();
 
         return services;
     }

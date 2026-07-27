@@ -6,6 +6,7 @@ import { BomModal } from '../components/BomModal';
 import { useCustomers } from '../hooks/useCustomers';
 import { useProducts } from '../hooks/useProducts';
 import { useCustomerPrices } from '../hooks/useCustomerPrices';
+import { useWarehouses } from '../hooks/useWarehouses';
 import {
   useSalesOrders,
   useCreateSalesOrder,
@@ -55,6 +56,7 @@ export const Orders = () => {
   const { data: customers } = useCustomers();
   const { data: products } = useProducts();
   const { data: customerPrices } = useCustomerPrices();
+  const { data: warehouses } = useWarehouses();
 
   const createMutation = useCreateSalesOrder();
   const updateMutation = useUpdateSalesOrder();
@@ -69,6 +71,7 @@ export const Orders = () => {
   const [bomProduct, setBomProduct] = useState<Product | null>(null);
 
   const [customerId, setCustomerId] = useState('');
+  const [warehouseId, setWarehouseId] = useState('');
   const [description, setDescription] = useState('');
   const [lines, setLines] = useState<LineForm[]>([
     { key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 },
@@ -83,23 +86,42 @@ export const Orders = () => {
     return list;
   }, [products]);
 
+  const activeWarehouses = useMemo(
+    () => (warehouses ?? []).filter(w => w.isActive),
+    [warehouses]
+  );
+
+  const defaultWarehouseId = useMemo(
+    () => activeWarehouses.find(w => w.isDefault)?.id ?? activeWarehouses[0]?.id ?? '',
+    [activeWarehouses]
+  );
+
   const findProduct = (id: string) => stockProducts.find(p => p.id === id);
 
   const resetForm = () => {
     setEditingId(null);
     setCustomerId('');
+    setWarehouseId(defaultWarehouseId);
     setDescription('');
     setLines([{ key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 }]);
   };
 
   const openCreate = () => {
     resetForm();
+    setWarehouseId(defaultWarehouseId);
     setIsFormOpen(true);
   };
 
-  const openEdit = (id: string, orderCustomerId: string, orderDescription: string | null | undefined, orderLines: UpsertSalesOrderLineDto[]) => {
+  const openEdit = (
+    id: string,
+    orderCustomerId: string,
+    orderWarehouseId: string | null | undefined,
+    orderDescription: string | null | undefined,
+    orderLines: UpsertSalesOrderLineDto[]
+  ) => {
     setEditingId(id);
     setCustomerId(orderCustomerId);
+    setWarehouseId(orderWarehouseId ?? defaultWarehouseId);
     setDescription(orderDescription ?? '');
     setLines(orderLines.map(l => ({ ...l, key: crypto.randomUUID() })));
     setIsFormOpen(true);
@@ -130,6 +152,7 @@ export const Orders = () => {
     }
     const payload = {
       customerId,
+      warehouseId: warehouseId || null,
       description: description || null,
       lines: validLines.map(({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice })),
     };
@@ -162,7 +185,7 @@ export const Orders = () => {
             <ClipboardList size={28} /> Satış Siparişleri
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Müşteri talebi kaydı. Stok düşmez; yeterlilik kontrolü ve satın alma / üretim önerisi gösterilir.
+            Onayda stok rezerve edilir (ATP). Fiziksel stok Depo Onayı’nda düşer.
           </p>
         </div>
         <button
@@ -216,7 +239,7 @@ export const Orders = () => {
                         <button
                           type="button"
                           className="text-slate-600 hover:underline text-sm"
-                          onClick={() => openEdit(o.id, o.customerId, o.description, o.lines)}
+                          onClick={() => openEdit(o.id, o.customerId, o.warehouseId, o.description, o.lines)}
                         >
                           Düzenle
                         </button>
@@ -224,7 +247,7 @@ export const Orders = () => {
                           type="button"
                           className="text-emerald-600 hover:underline text-sm"
                           onClick={() => {
-                            if (!window.confirm('Siparişi onaylamak istiyor musunuz?')) return;
+                            if (!window.confirm('Siparişi onaylamak istiyor musunuz? Yeterli ATP yoksa onay reddedilir ve stok rezerve edilir.')) return;
                             confirmMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
                           }}
                         >
@@ -264,7 +287,7 @@ export const Orders = () => {
                           type="button"
                           className="text-amber-700 hover:underline text-sm"
                           onClick={() => {
-                            if (!window.confirm('Siparişi iptal etmek istiyor musunuz?')) return;
+                            if (!window.confirm('Siparişi iptal etmek istiyor musunuz? Rezervasyon serbest kalır.')) return;
                             cancelMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
                           }}
                         >
@@ -303,6 +326,19 @@ export const Orders = () => {
               <option value="">Seçiniz...</option>
               {(customers ?? []).map(c => (
                 <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Depo (rezervasyon)</label>
+            <select
+              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              value={warehouseId}
+              onChange={e => setWarehouseId(e.target.value)}
+            >
+              <option value="">Varsayılan depo</option>
+              {activeWarehouses.map(w => (
+                <option key={w.id} value={w.id}>{w.name} ({w.code})</option>
               ))}
             </select>
           </div>
@@ -429,6 +465,12 @@ function OrderDetailModal({
                 {statusLabel(order.status)}
               </span>
             </div>
+            {order.warehouseName && (
+              <div>
+                <div className="text-xs text-slate-500">Depo</div>
+                <div className="font-medium">{order.warehouseName}</div>
+              </div>
+            )}
             {order.description && (
               <div className="col-span-2 sm:col-span-3">
                 <div className="text-xs text-slate-500">Açıklama</div>
@@ -462,7 +504,9 @@ function OrderDetailModal({
 
           {availability && (
             <div>
-              <h3 className="text-sm font-semibold text-slate-700 mb-2">Stok durumu</h3>
+              <h3 className="text-sm font-semibold text-slate-700 mb-2">
+                Stok / ATP{availability.warehouseName ? ` — ${availability.warehouseName}` : ''}
+              </h3>
               <div className="space-y-2">
                 {availability.lines.map(line => (
                   <div
@@ -475,7 +519,8 @@ function OrderDetailModal({
                       <div>
                         <span className="font-medium">{line.productName}</span>
                         <span className="text-slate-500 text-xs ml-2">
-                          Sipariş {line.orderedQty} · Stok {line.currentStock}
+                          Sipariş {line.orderedQty} · Fiziksel {line.currentStock} · ATP {line.availableQty}
+                          {line.reservedQty > 0 && ` · Rezerve ${line.reservedQty}`}
                           {line.shortageQty > 0 && ` · Eksik ${line.shortageQty}`}
                         </span>
                       </div>

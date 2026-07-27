@@ -14,4 +14,7 @@ public class SalesOrderLine : BaseEntity, IMustHaveTenant
 
     public int Quantity { get; set; }
     public decimal UnitPrice { get; set; }
+
+    /// <summary>Onay sonrası rezerve edilen miktar; depo onayında / iptalde sıfırlanır.</summary>
+    public int ReservedQuantity { get; set; }
 }

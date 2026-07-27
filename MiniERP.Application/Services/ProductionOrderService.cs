@@ -16,6 +16,9 @@ public class ProductionOrderService : IProductionOrderService
     private readonly ISalesOrderRepository _salesOrderRepository;
     private readonly IStockMovementRepository _movementRepository;
     private readonly ILotStockService _lotStockService;
+    private readonly IDocumentNumberService _documentNumbers;
+    private readonly IAuditService _auditService;
+    private readonly IWarehouseService _warehouseService;
     private readonly IUnitOfWork _unitOfWork;
 
     public ProductionOrderService(
@@ -25,6 +28,9 @@ public class ProductionOrderService : IProductionOrderService
         ISalesOrderRepository salesOrderRepository,
         IStockMovementRepository movementRepository,
         ILotStockService lotStockService,
+        IDocumentNumberService documentNumbers,
+        IAuditService auditService,
+        IWarehouseService warehouseService,
         IUnitOfWork unitOfWork)
     {
         _orderRepository = orderRepository;
@@ -33,6 +39,9 @@ public class ProductionOrderService : IProductionOrderService
         _salesOrderRepository = salesOrderRepository;
         _movementRepository = movementRepository;
         _lotStockService = lotStockService;
+        _documentNumbers = documentNumbers;
+        _auditService = auditService;
+        _warehouseService = warehouseService;
         _unitOfWork = unitOfWork;
     }
 
@@ -75,7 +84,7 @@ public class ProductionOrderService : IProductionOrderService
 
         var order = new ProductionOrder
         {
-            OrderNumber = InvoiceNumberGenerator.Create("URE"),
+            OrderNumber = await _documentNumbers.NextAsync(DocumentTypes.ProductionOrder),
             ProductId = product.Id,
             Quantity = dto.Quantity,
             Status = ProductionOrderStatus.Draft,
@@ -107,6 +116,12 @@ public class ProductionOrderService : IProductionOrderService
         };
 
         await _orderRepository.AddAsync(order);
+        await _auditService.LogAsync(
+            AuditActions.Created,
+            AuditEntityTypes.ProductionOrder,
+            order.Id,
+            order.OrderNumber,
+            $"Üretim emri oluşturuldu: {product.Name} x{dto.Quantity}");
         await _unitOfWork.SaveChangesAsync();
 
         var refreshed = await _orderRepository.GetByIdAsync(order.Id);
@@ -126,6 +141,12 @@ public class ProductionOrderService : IProductionOrderService
             throw new BusinessRuleException("Üretim emrinde operasyon adımı yok.");
 
         order.Status = ProductionOrderStatus.Released;
+        await _auditService.LogAsync(
+            AuditActions.Released,
+            AuditEntityTypes.ProductionOrder,
+            order.Id,
+            order.OrderNumber,
+            "Üretim emri serbest bırakıldı.");
         await _unitOfWork.SaveChangesAsync();
 
         return MapToDto(order);
@@ -182,6 +203,8 @@ public class ProductionOrderService : IProductionOrderService
         if (finishedProduct == null)
             throw new NotFoundException("Üretilecek ürün bulunamadı.");
 
+        var warehouseId = await _warehouseService.ResolveWarehouseIdAsync(null);
+
         await _unitOfWork.BeginTransactionAsync();
         try
         {
@@ -195,6 +218,7 @@ public class ProductionOrderService : IProductionOrderService
                 var issueMovement = new StockMovement
                 {
                     ProductId = component.Id,
+                    WarehouseId = warehouseId,
                     Type = StockMovementType.Issue,
                     Category = StockMovementCategory.Production,
                     Quantity = issueQty,
@@ -213,6 +237,7 @@ public class ProductionOrderService : IProductionOrderService
             var entryMovement = new StockMovement
             {
                 ProductId = finishedProduct.Id,
+                WarehouseId = warehouseId,
                 Type = StockMovementType.Entry,
                 Category = StockMovementCategory.Production,
                 Quantity = delta,
@@ -259,6 +284,12 @@ public class ProductionOrderService : IProductionOrderService
             throw new BusinessRuleException("Tamamlanmış veya iptal edilmiş üretim emri iptal edilemez.");
 
         order.Status = ProductionOrderStatus.Cancelled;
+        await _auditService.LogAsync(
+            AuditActions.Cancelled,
+            AuditEntityTypes.ProductionOrder,
+            order.Id,
+            order.OrderNumber,
+            "Üretim emri iptal edildi.");
         await _unitOfWork.SaveChangesAsync();
         return MapToDto(order);
     }
@@ -273,6 +304,12 @@ public class ProductionOrderService : IProductionOrderService
             throw new BusinessRuleException("Yalnızca taslak üretim emri silinebilir.");
 
         _orderRepository.Remove(order);
+        await _auditService.LogAsync(
+            AuditActions.Deleted,
+            AuditEntityTypes.ProductionOrder,
+            order.Id,
+            order.OrderNumber,
+            "Taslak üretim emri silindi.");
         await _unitOfWork.SaveChangesAsync();
     }
 

@@ -8,6 +8,7 @@ import { Modal } from '../components/Modal';
 import { BomModal } from '../components/BomModal';
 import { ProductLotsModal } from '../components/ProductLotsModal';
 import { getErrorMessage } from '../services/api';
+import { Roles, getStoredUser } from '../auth/roles';
 import { ProductType, type Product, type ProductAttributeValueDto } from '../types';
 
 const productTypeLabel = (t: ProductType) => {
@@ -37,6 +38,7 @@ export const ProductList = () => {
   const { data: products, isLoading, isError } = useProducts();
   const { data: categories } = useCategories();
   const { data: availableAttributes } = useProductAttributes();
+  const isAdmin = getStoredUser()?.role === Roles.Admin;
 
   const deleteMutation = useDeleteProduct();
   const createMutation = useCreateProduct();
@@ -179,12 +181,14 @@ export const ProductList = () => {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-3xl font-bold text-slate-800">Stok Yönetimi</h1>
-        <button
-          onClick={() => { handleCloseModal(); setIsModalOpen(true); }}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition shadow-sm"
-        >
-          <Plus size={20} /> Yeni Ürün Ekle
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => { handleCloseModal(); setIsModalOpen(true); }}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition shadow-sm"
+          >
+            <Plus size={20} /> Yeni Ürün Ekle
+          </button>
+        )}
       </div>
 
       <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
@@ -265,7 +269,7 @@ export const ProductList = () => {
                               <Package size={18} />
                             </button>
                           )}
-                          {!hasVariants && canHaveBom(product.productType) && (
+                          {!hasVariants && isAdmin && canHaveBom(product.productType) && (
                             <button
                               title="Reçete"
                               onClick={() => setBomProduct(product)}
@@ -274,8 +278,12 @@ export const ProductList = () => {
                               <ListTree size={18} />
                             </button>
                           )}
-                          <button onClick={() => handleEdit(product)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition"><Edit size={18} /></button>
-                          <button onClick={() => handleDelete(product.id, product.name)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"><Trash2 size={18} /></button>
+                          {isAdmin && (
+                            <>
+                              <button onClick={() => handleEdit(product)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition"><Edit size={18} /></button>
+                              <button onClick={() => handleDelete(product.id, product.name)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"><Trash2 size={18} /></button>
+                            </>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -326,11 +334,15 @@ export const ProductList = () => {
                                       {variant.trackLots && (
                                         <button title="Partiler" onClick={() => setLotsProduct(variant)} className="p-1 text-amber-600 hover:bg-amber-50 rounded transition"><Package size={14} /></button>
                                       )}
-                                      {canHaveBom(variant.productType) && (
+                                      {isAdmin && canHaveBom(variant.productType) && (
                                         <button title="Reçete" onClick={() => setBomProduct(variant)} className="p-1 text-violet-600 hover:bg-violet-50 rounded transition"><ListTree size={14} /></button>
                                       )}
-                                      <button onClick={() => handleEdit(variant)} className="p-1 text-blue-600 hover:bg-blue-50 rounded transition"><Edit size={14} /></button>
-                                      <button onClick={() => handleDelete(variant.id, `${product.name} (Varyant)`)} className="p-1 text-red-600 hover:bg-red-50 rounded transition"><Trash2 size={14} /></button>
+                                      {isAdmin && (
+                                        <>
+                                          <button onClick={() => handleEdit(variant)} className="p-1 text-blue-600 hover:bg-blue-50 rounded transition"><Edit size={14} /></button>
+                                          <button onClick={() => handleDelete(variant.id, `${product.name} (Varyant)`)} className="p-1 text-red-600 hover:bg-red-50 rounded transition"><Trash2 size={14} /></button>
+                                        </>
+                                      )}
                                     </td>
                                   </tr>
                                 ))}
