@@ -15,7 +15,18 @@ public class ProductDto
     public decimal Price { get; set; }
     public int CurrentStock { get; set; }
     public int CriticalStockLevel { get; set; }
+    public bool TrackLots { get; set; }
     public List<ProductAttributeValueDto> Attributes { get; set; } = new();
     public Guid? ParentProductId { get; set; }
     public List<ProductDto> Variants { get; set; } = new();
+}
+
+public class InventoryLotDto
+{
+    public Guid Id { get; set; }
+    public Guid ProductId { get; set; }
+    public string LotNumber { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+    public DateTime? ExpiryDate { get; set; }
+    public DateTime CreatedAt { get; set; }
 }

@@ -2,6 +2,7 @@ using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.StockMovement;
 using MiniERP.Application.Services;
+using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
 using MiniERP.Domain.Enums;
 using Moq;
@@ -12,10 +13,25 @@ public class StockMovementServiceTests
 {
     private readonly Mock<IStockMovementRepository> _movementRepo = new();
     private readonly Mock<IProductRepository> _productRepo = new();
+    private readonly Mock<ILotStockService> _lotStock = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
-    private StockMovementService CreateService() =>
-        new(_movementRepo.Object, _productRepo.Object, _unitOfWork.Object);
+    private StockMovementService CreateService()
+    {
+        _lotStock.Setup(s => s.ApplyEntryAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>(), It.IsAny<DateTime?>()))
+            .Callback<Product, StockMovement, string?, DateTime?>((p, m, _, _) => p.CurrentStock += m.Quantity)
+            .Returns(Task.CompletedTask);
+        _lotStock.Setup(s => s.ApplyIssueAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>()))
+            .Callback<Product, StockMovement, string?>((p, m, _) =>
+            {
+                if (p.CurrentStock < m.Quantity)
+                    throw new BusinessRuleException("Yetersiz stok");
+                p.CurrentStock -= m.Quantity;
+            })
+            .Returns(Task.CompletedTask);
+
+        return new(_movementRepo.Object, _productRepo.Object, _lotStock.Object, _unitOfWork.Object);
+    }
 
     [Fact]
     public async Task CreateAsync_Purchase_ThrowsAndRedirectsToTradeDocuments()
@@ -32,7 +48,7 @@ public class StockMovementServiceTests
             SupplierInvoiceNumber = "TED-2026-001"
         }));
 
-        Assert.Contains("purchase-documents", ex.Message);
+        Assert.Contains("belge", ex.Message, StringComparison.OrdinalIgnoreCase);
         _unitOfWork.Verify(u => u.BeginTransactionAsync(default), Times.Never);
     }
 
@@ -54,7 +70,7 @@ public class StockMovementServiceTests
             UnitPrice = 50
         }));
 
-        Assert.Contains("sales-documents", ex.Message);
+        Assert.Contains("belge", ex.Message, StringComparison.OrdinalIgnoreCase);
         _unitOfWork.Verify(u => u.BeginTransactionAsync(default), Times.Never);
     }
 

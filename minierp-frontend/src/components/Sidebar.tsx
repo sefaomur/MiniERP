@@ -16,6 +16,8 @@ import {
   BadgePercent,
   Warehouse,
   Wrench,
+  ClipboardList,
+  Factory,
 } from 'lucide-react';
 
 type MenuItem = { path: string; icon: ReactNode; label: string };
@@ -24,6 +26,8 @@ const adminMenu: MenuItem[] = [
   { path: '/', icon: <LayoutDashboard size={20} />, label: 'Dashboard' },
   { path: '/products', icon: <Package size={20} />, label: 'Stok Yönetimi' },
   { path: '/customers', icon: <Users size={20} />, label: 'Cari Yönetimi' },
+  { path: '/orders', icon: <ClipboardList size={20} />, label: 'Satış Siparişleri' },
+  { path: '/production-orders', icon: <Factory size={20} />, label: 'Üretim Emirleri' },
   { path: '/purchases', icon: <ShoppingCart size={20} />, label: 'Satın Alma' },
   { path: '/sales', icon: <Receipt size={20} />, label: 'Satış' },
   { path: '/warehouse', icon: <Warehouse size={20} />, label: 'Depo Onayı' },

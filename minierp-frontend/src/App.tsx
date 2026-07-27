@@ -6,6 +6,8 @@ import { ProductList } from './pages/ProductList';
 import { CustomerList } from './pages/CustomerList';
 import { Purchases } from './pages/Purchases';
 import { Sales } from './pages/Sales';
+import { Orders } from './pages/Orders';
+import { ProductionOrders } from './pages/ProductionOrders';
 import { Adjustments } from './pages/Adjustments';
 import { ProductMovements } from './pages/ProductMovements';
 import { Invoices } from './pages/Invoices';
@@ -53,6 +55,8 @@ function App() {
               <Route path="/customers" element={<CustomerList />} />
               <Route path="/purchases" element={<Purchases />} />
               <Route path="/sales" element={<Sales />} />
+              <Route path="/orders" element={<Orders />} />
+              <Route path="/production-orders" element={<ProductionOrders />} />
               <Route path="/warehouse" element={<Warehouse />} />
               <Route path="/adjustments" element={<Adjustments />} />
               <Route path="/movements" element={<ProductMovements />} />

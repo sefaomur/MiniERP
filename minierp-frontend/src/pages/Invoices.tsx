@@ -1,5 +1,10 @@
-import { Trash2, Calendar, CheckCircle2, FileText } from 'lucide-react';
-import { useInvoices, useUpdateInvoiceStatus, useDeleteInvoice } from '../hooks/useInvoices';
+import { Trash2, Calendar, CheckCircle2, FileText, Receipt } from 'lucide-react';
+import {
+  useInvoices,
+  useUpdateInvoiceStatus,
+  useDeleteInvoice,
+  useCreateInvoiceFromWaybill,
+} from '../hooks/useInvoices';
 import { getErrorMessage } from '../services/api';
 import { InvoiceType, InvoiceStatus, DocumentKind } from '../types';
 
@@ -14,6 +19,13 @@ export const Invoices = () => {
   const { data: invoices, isLoading, isError } = useInvoices();
   const statusMutation = useUpdateInvoiceStatus();
   const deleteMutation = useDeleteInvoice();
+  const createFromWaybillMutation = useCreateInvoiceFromWaybill();
+
+  const billedWaybillIds = new Set(
+    (invoices ?? [])
+      .map(i => i.sourceWaybillId)
+      .filter((id): id is string => !!id)
+  );
 
   const handleDelete = (id: string, number: string) => {
     if (window.confirm(`${number} numaralı belgeyi silmek istediğinize emin misiniz? Bağlı stok hareketleri geri alınır.`)) {
@@ -21,6 +33,15 @@ export const Invoices = () => {
         onError: err => alert(getErrorMessage(err, 'Belge silinirken bir hata oluştu.')),
       });
     }
+  };
+
+  const handleCreateFromWaybill = (waybillId: string, number: string) => {
+    if (!window.confirm(`${number} irsaliyesinden satış faturası oluşturulsun mu? Stok tekrar hareket etmez.`)) {
+      return;
+    }
+    createFromWaybillMutation.mutate(waybillId, {
+      onError: err => alert(getErrorMessage(err, 'Fatura oluşturulurken bir hata oluştu.')),
+    });
   };
 
   if (isLoading) return <div className="text-xl text-slate-600">Belgeler yükleniyor...</div>;
@@ -31,7 +52,8 @@ export const Invoices = () => {
       <div>
         <h1 className="text-3xl font-bold text-slate-800">Faturalandırma</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Belgeler Satın Alma / Satış ekranlarından oluşur. Buradan durum güncelleyebilir veya silebilirsiniz.
+          Belgeler Satın Alma / Satış ekranlarından oluşur. Kesilmiş satış irsaliyesinden fatura
+          oluşturabilir, durum güncelleyebilir veya silebilirsiniz.
         </p>
       </div>
 
@@ -59,6 +81,12 @@ export const Invoices = () => {
             ) : (
               invoices?.map(inv => {
                 const st = statusLabels[inv.status];
+                const canBillFromWaybill =
+                  inv.type === InvoiceType.Sales &&
+                  inv.documentKind === DocumentKind.Waybill &&
+                  inv.status === InvoiceStatus.Issued &&
+                  !billedWaybillIds.has(inv.id);
+
                 return (
                   <tr key={inv.id} className="hover:bg-slate-50 transition">
                     <td className="p-4 font-mono font-medium text-slate-800">
@@ -69,6 +97,11 @@ export const Invoices = () => {
                       {inv.externalInvoiceNumber && (
                         <span className="block text-xs text-slate-500 mt-1">
                           Tedarikçi: {inv.externalInvoiceNumber}
+                        </span>
+                      )}
+                      {inv.sourceWaybillNumber && (
+                        <span className="block text-xs text-slate-500 mt-1">
+                          Kaynak irsaliye: {inv.sourceWaybillNumber}
                         </span>
                       )}
                     </td>
@@ -111,6 +144,16 @@ export const Invoices = () => {
                     </td>
                     <td className="p-4">
                       <div className="flex justify-end gap-2">
+                        {canBillFromWaybill && (
+                          <button
+                            onClick={() => handleCreateFromWaybill(inv.id, inv.invoiceNumber)}
+                            disabled={createFromWaybillMutation.isPending}
+                            title="İrsaliyeden fatura oluştur"
+                            className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition disabled:opacity-50"
+                          >
+                            <Receipt size={18} />
+                          </button>
+                        )}
                         {inv.status === InvoiceStatus.Issued && inv.documentKind !== DocumentKind.Waybill && (
                           <button
                             onClick={() => statusMutation.mutate({ id: inv.id, status: InvoiceStatus.Paid })}

@@ -18,6 +18,9 @@ public class Product : BaseEntity, IMustHaveTenant
     public int CriticalStockLevel { get; set; }
     public int CurrentStock { get; set; }
 
+    /// <summary>true ise stok giriş/çıkış lot (parti) bazlıdır.</summary>
+    public bool TrackLots { get; set; }
+
     /// <summary>Optimistic concurrency token — concurrent stock updates cannot silently overwrite each other.</summary>
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 
@@ -28,4 +31,5 @@ public class Product : BaseEntity, IMustHaveTenant
     public ICollection<Product> Variants { get; set; } = new List<Product>();
 
     public Bom? Bom { get; set; }
+    public ICollection<InventoryLot> Lots { get; set; } = new List<InventoryLot>();
 }

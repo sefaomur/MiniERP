@@ -28,5 +28,9 @@ public class Invoice : BaseEntity, IMustHaveTenant
 
     public string? Description { get; set; }
 
+    /// <summary>İrsaliyeden üretilen faturada kaynak irsaliye.</summary>
+    public Guid? SourceWaybillId { get; set; }
+    public Invoice? SourceWaybill { get; set; }
+
     public ICollection<InvoiceLine> Lines { get; set; } = new List<InvoiceLine>();
 }

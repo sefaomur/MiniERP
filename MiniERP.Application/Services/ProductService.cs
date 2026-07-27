@@ -13,17 +13,20 @@ public class ProductService : IProductService
     private readonly IStockMovementRepository _stockMovementRepository;
     private readonly ICustomerProductPriceRepository _customerProductPriceRepository;
     private readonly IBomRepository _bomRepository;
+    private readonly IInventoryLotRepository _lotRepository;
 
     public ProductService(
         IProductRepository productRepository,
         IStockMovementRepository stockMovementRepository,
         ICustomerProductPriceRepository customerProductPriceRepository,
-        IBomRepository bomRepository)
+        IBomRepository bomRepository,
+        IInventoryLotRepository lotRepository)
     {
         _productRepository = productRepository;
         _stockMovementRepository = stockMovementRepository;
         _customerProductPriceRepository = customerProductPriceRepository;
         _bomRepository = bomRepository;
+        _lotRepository = lotRepository;
     }
 
     public async Task<IEnumerable<ProductDto>> GetAllProductsAsync()
@@ -51,6 +54,7 @@ public class ProductService : IProductService
             Price = dto.Price,
             CriticalStockLevel = dto.CriticalStockLevel,
             CurrentStock = 0,
+            TrackLots = dto.TrackLots,
             ParentProductId = dto.ParentProductId,
             AttributeValues = dto.Attributes.Select(a => new ProductAttributeValue
             {
@@ -73,13 +77,29 @@ public class ProductService : IProductService
         var losingBomEligibility = product.ProductType != dto.ProductType
             && (dto.ProductType is ProductType.RawMaterial or ProductType.Consumable);
 
+        var enablingLots = !product.TrackLots && dto.TrackLots;
         product.Name = dto.Name;
         product.Sku = dto.Sku;
         product.CategoryId = dto.CategoryId;
         product.ProductType = dto.ProductType;
         product.Price = dto.Price;
         product.CriticalStockLevel = dto.CriticalStockLevel;
+        product.TrackLots = dto.TrackLots;
         product.ParentProductId = dto.ParentProductId;
+
+        if (enablingLots && product.CurrentStock > 0)
+        {
+            var existing = await _lotRepository.GetByProductIdAsync(product.Id);
+            if (existing.Count == 0)
+            {
+                await _lotRepository.AddAsync(new InventoryLot
+                {
+                    ProductId = product.Id,
+                    LotNumber = "ACILIS",
+                    Quantity = product.CurrentStock
+                });
+            }
+        }
 
         _productRepository.RemoveAttributes(product.AttributeValues.ToList());
         product.AttributeValues.Clear();
@@ -102,6 +122,24 @@ public class ProductService : IProductService
         }
 
         await _productRepository.SaveChangesAsync();
+    }
+
+    public async Task<IReadOnlyList<InventoryLotDto>> GetLotsAsync(Guid productId)
+    {
+        var product = await _productRepository.GetByIdAsync(productId);
+        if (product == null)
+            throw new NotFoundException("Ürün bulunamadı.");
+
+        var lots = await _lotRepository.GetByProductIdAsync(productId);
+        return lots.Select(l => new InventoryLotDto
+        {
+            Id = l.Id,
+            ProductId = l.ProductId,
+            LotNumber = l.LotNumber,
+            Quantity = l.Quantity,
+            ExpiryDate = l.ExpiryDate,
+            CreatedAt = l.CreatedAt
+        }).ToList();
     }
 
     public async Task DeleteProductAsync(Guid id)
@@ -137,6 +175,7 @@ public class ProductService : IProductService
             Price = p.Price,
             CurrentStock = p.CurrentStock,
             CriticalStockLevel = p.CriticalStockLevel,
+            TrackLots = p.TrackLots,
             ParentProductId = p.ParentProductId,
             Attributes = p.AttributeValues.Select(av => new ProductAttributeValueDto
             {

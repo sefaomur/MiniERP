@@ -23,6 +23,8 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
     quantity: 1,
     unitPrice: 0,
     description: '',
+    lotNumber: '',
+    expiryDate: '',
   });
 
   const resetForm = () =>
@@ -33,6 +35,8 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
       quantity: 1,
       unitPrice: 0,
       description: '',
+      lotNumber: '',
+      expiryDate: '',
     });
 
   const handleClose = () => {
@@ -50,10 +54,17 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
     return selectedMainProduct;
   })();
 
+  const trackLots = selectedProduct?.trackLots === true;
+  const isEntry = formData.type === StockMovementType.Entry;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!finalProductId) return alert('Lütfen işlem yapılacak ürünü/varyantı seçiniz!');
+
+    if (trackLots && isEntry && !formData.lotNumber.trim()) {
+      return alert('Parti takibi açık ürünlerde giriş için parti numarası zorunludur.');
+    }
 
     createMutation.mutate(
       {
@@ -66,6 +77,8 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
         taxes: [],
         supplierInvoiceNumber: null,
         description: formData.description,
+        lotNumber: trackLots ? formData.lotNumber.trim() || null : null,
+        expiryDate: trackLots && isEntry && formData.expiryDate ? formData.expiryDate : null,
       },
       {
         onSuccess: () => handleClose(),
@@ -102,6 +115,7 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
               {products?.map(p => (
                 <option key={p.id} value={p.id}>
                   {p.name}
+                  {p.trackLots ? ' (Parti)' : ''}
                 </option>
               ))}
             </select>
@@ -124,6 +138,7 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
                   return (
                     <option key={v.id} value={v.id}>
                       {v.name} ({optionText}) - Stok: {v.currentStock}
+                      {v.trackLots ? ' · Parti' : ''}
                     </option>
                   );
                 })}
@@ -135,6 +150,35 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
             <ProductInfoCard product={selectedProduct} mainProduct={hasVariants ? selectedMainProduct : null} />
           )}
         </div>
+
+        {trackLots && (
+          <div className="grid grid-cols-2 gap-4 p-3 rounded-lg border border-amber-200 bg-amber-50/50">
+            <div className={isEntry ? '' : 'col-span-2'}>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Parti No {isEntry ? '(zorunlu)' : '(boş = FEFO)'}
+              </label>
+              <input
+                type="text"
+                required={isEntry}
+                placeholder={isEntry ? 'Örn: LOT-2026-01' : 'Boş bırakırsanız en yakın SKT önce düşer'}
+                className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                value={formData.lotNumber}
+                onChange={e => setFormData({ ...formData, lotNumber: e.target.value })}
+              />
+            </div>
+            {isEntry && (
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">SKT (opsiyonel)</label>
+                <input
+                  type="date"
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  value={formData.expiryDate}
+                  onChange={e => setFormData({ ...formData, expiryDate: e.target.value })}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-2 gap-4">
           <div>

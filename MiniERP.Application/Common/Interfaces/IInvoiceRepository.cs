@@ -9,6 +9,7 @@ public interface IInvoiceRepository
     Task<Invoice?> GetByIdAsync(Guid id);
     Task AddAsync(Invoice invoice);
     void Delete(Invoice invoice);
+    Task<Invoice?> GetBySourceWaybillIdAsync(Guid waybillId);
     Task<bool> ExternalNumberExistsAsync(Guid customerId, string externalInvoiceNumber, DocumentKind documentKind);
     Task<bool> SaveChangesAsync();
 }

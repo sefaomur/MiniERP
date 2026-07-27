@@ -29,6 +29,7 @@ export interface Product {
   price: number;
   currentStock: number;
   criticalStockLevel: number;
+  trackLots: boolean;
   attributes: ProductAttributeValueDto[];
   parentProductId?: string | null;
   variants: Product[];
@@ -41,6 +42,7 @@ export interface UpdateProductDto {
   productType: ProductType;
   price: number;
   criticalStockLevel: number;
+  trackLots: boolean;
   attributes: ProductAttributeValueDto[];
   parentProductId?: string | null;
 }
@@ -139,8 +141,18 @@ export interface CreateProductDto {
   productType: ProductType;
   price: number;
   criticalStockLevel: number;
+  trackLots: boolean;
   attributes: ProductAttributeValueDto[];
   parentProductId?: string | null;
+}
+
+export interface InventoryLot {
+  id: string;
+  productId: string;
+  lotNumber: string;
+  quantity: number;
+  expiryDate?: string | null;
+  createdAt: string;
 }
 
 export interface CreateCustomerDto {
@@ -204,7 +216,8 @@ export enum StockMovementType {
 export enum StockMovementCategory {
   Purchase = 1,   // Satın Alma
   Sales = 2,      // Satış
-  Adjustment = 3  // Depo Sayım / Manuel Düzeltme
+  Adjustment = 3, // Depo Sayım / Manuel Düzeltme
+  Production = 4  // Üretim
 }
 
 export enum TaxCalculationType {
@@ -280,6 +293,8 @@ export interface CreateStockMovementDto {
   taxes: SelectedTax[];
   supplierInvoiceNumber?: string | null;
   description?: string | null;
+  lotNumber?: string | null;
+  expiryDate?: string | null;
 }
 
 export enum InvoiceType {
@@ -325,6 +340,8 @@ export interface Invoice {
   taxTotal: number;
   grandTotal: number;
   description?: string | null;
+  sourceWaybillId?: string | null;
+  sourceWaybillNumber?: string | null;
   createdAt: string;
   lines: InvoiceLine[];
 }
@@ -390,3 +407,139 @@ export interface BasketLine {
   unitPrice: number;
   taxes: SelectedTax[];
 }
+
+export enum SalesOrderStatus {
+  Draft = 1,
+  Confirmed = 2,
+  Cancelled = 3,
+  Fulfilled = 4
+}
+
+export enum SuggestedStockAction {
+  None = 0,
+  Purchase = 1,
+  Produce = 2,
+  PurchaseOrProduce = 3
+}
+
+export interface SalesOrderLine {
+  id: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface SalesOrder {
+  id: string;
+  orderNumber: string;
+  customerId: string;
+  customerName: string;
+  orderDate: string;
+  status: SalesOrderStatus;
+  description?: string | null;
+  fulfilledInvoiceId?: string | null;
+  fulfilledInvoiceNumber?: string | null;
+  lines: SalesOrderLine[];
+}
+
+export interface UpsertSalesOrderLineDto {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface CreateSalesOrderDto {
+  customerId: string;
+  orderDate?: string | null;
+  description?: string | null;
+  lines: UpsertSalesOrderLineDto[];
+}
+
+export interface UpdateSalesOrderDto {
+  customerId: string;
+  orderDate: string;
+  description?: string | null;
+  lines: UpsertSalesOrderLineDto[];
+}
+
+export interface SalesOrderAvailabilityLine {
+  productId: string;
+  productName: string;
+  sku: string;
+  orderedQty: number;
+  currentStock: number;
+  shortageQty: number;
+  canProduce: boolean;
+  suggestedAction: SuggestedStockAction;
+}
+
+export interface SalesOrderAvailability {
+  salesOrderId: string;
+  lines: SalesOrderAvailabilityLine[];
+}
+
+export enum ProductionOrderStatus {
+  Draft = 1,
+  Released = 2,
+  Completed = 3,
+  Cancelled = 4,
+  InProgress = 5
+}
+
+export enum ProductionOrderOperationStatus {
+  Pending = 1,
+  Completed = 2,
+  InProgress = 3
+}
+
+export interface ProductionOrderLine {
+  id: string;
+  componentProductId: string;
+  componentProductName: string;
+  quantityPerUnit: number;
+  requiredQuantity: number;
+  currentStock?: number | null;
+}
+
+export interface ProductionOrderOperation {
+  id: string;
+  operationId: string;
+  operationName: string;
+  sequence: number;
+  durationMinutes: number;
+  completedQuantity: number;
+  maxCompletableQuantity: number;
+  status: ProductionOrderOperationStatus;
+  completedAt?: string | null;
+}
+
+export interface ProductionOrder {
+  id: string;
+  orderNumber: string;
+  productId: string;
+  productName: string;
+  productSku: string;
+  quantity: number;
+  status: ProductionOrderStatus;
+  salesOrderId?: string | null;
+  salesOrderNumber?: string | null;
+  description?: string | null;
+  estimatedDurationMinutes: number;
+  createdAt: string;
+  completedAt?: string | null;
+  nextOperationId?: string | null;
+  completedOperationCount: number;
+  lines: ProductionOrderLine[];
+  operations: ProductionOrderOperation[];
+}
+
+export interface CreateProductionOrderDto {
+  productId: string;
+  quantity: number;
+  salesOrderId?: string | null;
+  description?: string | null;
+}
+

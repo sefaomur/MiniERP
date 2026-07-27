@@ -3,9 +3,10 @@ import React, { useState } from 'react';
 import { useProducts, useDeleteProduct, useCreateProduct, useUpdateProduct } from '../hooks/useProducts';
 import { useCategories } from '../hooks/useCategories';
 import { useProductAttributes } from '../hooks/useProductAttributes';
-import { Plus, Trash2, Edit, ChevronDown, ChevronRight, Layers, ListTree } from 'lucide-react';
+import { Plus, Trash2, Edit, ChevronDown, ChevronRight, Layers, ListTree, Package } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { BomModal } from '../components/BomModal';
+import { ProductLotsModal } from '../components/ProductLotsModal';
 import { getErrorMessage } from '../services/api';
 import { ProductType, type Product, type ProductAttributeValueDto } from '../types';
 
@@ -48,6 +49,7 @@ export const ProductList = () => {
   const [expandedProductIds, setExpandedProductIds] = useState<Record<string, boolean>>({});
 
   const [bomProduct, setBomProduct] = useState<Product | null>(null);
+  const [lotsProduct, setLotsProduct] = useState<Product | null>(null);
 
   // Form State’i
   const [formData, setFormData] = useState({
@@ -57,6 +59,7 @@ export const ProductList = () => {
     productType: ProductType.Finished,
     price: 0,
     criticalStockLevel: 0,
+    trackLots: false,
     parentProductId: '' as string | null,
     attributes: [] as ProductAttributeValueDto[]
   });
@@ -91,6 +94,7 @@ export const ProductList = () => {
       productType: ProductType.Finished,
       price: 0,
       criticalStockLevel: 0,
+      trackLots: false,
       parentProductId: null,
       attributes: [],
     });
@@ -113,6 +117,7 @@ export const ProductList = () => {
       productType: product.productType ?? ProductType.Finished,
       price: product.price,
       criticalStockLevel: product.criticalStockLevel,
+      trackLots: product.trackLots ?? false,
       parentProductId: product.parentProductId || null,
       attributes: product.attributes || []
     });
@@ -217,11 +222,16 @@ export const ProductList = () => {
                       </td>
                       <td className="p-4 align-middle">{product.sku || '-'}</td>
                       <td className="p-4 align-middle">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           {product.name}
                           {hasVariants && (
                             <span className="bg-blue-50 text-blue-600 text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
                               <Layers size={10} /> {product.variants.length} Varyant
+                            </span>
+                          )}
+                          {product.trackLots && (
+                            <span className="bg-amber-50 text-amber-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+                              Parti
                             </span>
                           )}
                         </div>
@@ -246,6 +256,15 @@ export const ProductList = () => {
                       </td>
                       <td className="p-4 align-middle">
                         <div className="flex justify-end gap-2">
+                          {!hasVariants && product.trackLots && (
+                            <button
+                              title="Partiler"
+                              onClick={() => setLotsProduct(product)}
+                              className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition"
+                            >
+                              <Package size={18} />
+                            </button>
+                          )}
                           {!hasVariants && canHaveBom(product.productType) && (
                             <button
                               title="Reçete"
@@ -304,6 +323,9 @@ export const ProductList = () => {
                                       </span>
                                     </td>
                                     <td className="p-3 text-right pr-6 space-x-1">
+                                      {variant.trackLots && (
+                                        <button title="Partiler" onClick={() => setLotsProduct(variant)} className="p-1 text-amber-600 hover:bg-amber-50 rounded transition"><Package size={14} /></button>
+                                      )}
                                       {canHaveBom(variant.productType) && (
                                         <button title="Reçete" onClick={() => setBomProduct(variant)} className="p-1 text-violet-600 hover:bg-violet-50 rounded transition"><ListTree size={14} /></button>
                                       )}
@@ -413,6 +435,22 @@ export const ProductList = () => {
             </div>
           </div>
 
+          <label className="flex items-start gap-3 p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-1 rounded border-slate-300"
+              checked={formData.trackLots}
+              onChange={e => setFormData({ ...formData, trackLots: e.target.checked })}
+            />
+            <span>
+              <span className="block text-sm font-medium text-slate-800">Parti (lot) takibi</span>
+              <span className="block text-xs text-slate-500 mt-0.5">
+                Açıkken satın alma onayında parti no zorunlu; satış/üretim çıkışında FEFO (en yakın SKT önce) uygulanır.
+                Mevcut stok varken açılırsa ACILIS partisi oluşturulur.
+              </span>
+            </span>
+          </label>
+
           {/* DİNAMİK ÖZELLİKLER BÖLÜMÜ (Özellikle Varyantlar için çok kritik) */}
           <div className="border-t border-slate-200 pt-4 mt-6">
             <div className="flex justify-between items-center mb-3">
@@ -457,6 +495,7 @@ export const ProductList = () => {
       </Modal>
 
       <BomModal product={bomProduct} onClose={() => setBomProduct(null)} />
+      <ProductLotsModal product={lotsProduct} onClose={() => setLotsProduct(null)} />
     </div>
   );
 };

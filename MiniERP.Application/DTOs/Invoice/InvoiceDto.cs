@@ -18,6 +18,8 @@ public class InvoiceDto
     public decimal TaxTotal { get; set; }
     public decimal GrandTotal { get; set; }
     public string? Description { get; set; }
+    public Guid? SourceWaybillId { get; set; }
+    public string? SourceWaybillNumber { get; set; }
     public DateTime CreatedAt { get; set; }
     public List<InvoiceLineDto> Lines { get; set; } = new();
 }

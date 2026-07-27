@@ -6,8 +6,10 @@ MiniERP, çok kiracılı (Multi-Tenant) mimari standartlarına uygun, Clean Arch
 
 * **Veri İzolasyonu:** Her işletme kayıt sırasında benzersiz bir `TenantId` alır. Tenant bilgisi JWT claim'inden okunur; EF Core Global Query Filters ile veritabanı seviyesinde izolasyon sağlanır.
 * **Dashboard:** Toplam stok değeri, kritik stok uyarıları ve haftalık satış grafiği gibi KPI'lar sunar.
-* **Stok Yönetimi:** Ana ürün / varyant yapısı, dinamik ürün özellikleri (EAV) ve kategori bazlı ürün yönetimi. Ürün türleri: **Hammadde**, **Yarı mamül**, **Mamül**, **Sarf**.
-* **Reçete (BOM):** Yarı mamül ve mamül için bileşen listesi tanımlanabilir (hammadde / yarı mamül / sarf). Operasyon adımları (sıra + süre dk) ayrı tanımlanıp reçeteye bağlanır; toplam süre adımların toplamıdır. Üretim emri ve stok tüketimi henüz yoktur.
+* **Stok Yönetimi:** Ana ürün / varyant yapısı, dinamik ürün özellikleri (EAV) ve kategori bazlı ürün yönetimi. Ürün türleri: **Hammadde**, **Yarı mamül**, **Mamül**, **Sarf**. İsteğe bağlı **parti (lot) takibi**: satın alma onayında parti no (+ opsiyonel SKT); satış/üretim çıkışında FEFO; üretim girişi otomatik parti.
+* **Reçete (BOM):** Yarı mamül ve mamül için bileşen listesi tanımlanabilir (hammadde / yarı mamül / sarf). Operasyon adımları (sıra + süre dk) ayrı tanımlanıp reçeteye bağlanır; toplam süre adımların toplamıdır.
+* **Üretim Emirleri:** Reçetesi ve en az bir operasyonu olan ürün için üretim emri. Operasyonlarda **kısmi miktar** bildirilir (ör. 30 montaj, 10 sevkiyat). Son adımda bildirilen miktar kadar bileşen düşer / mamül artar. Sevkiyat ≤ önceki adım ≤ emir miktarı.
+* **Satış Siparişleri:** Müşteri talebi kaydı; satır bazında stok yeterliliği kontrolü. Onaylı siparişten **Sevk oluştur** ile irsaliye (`PendingWarehouse`) üretilir; stok Depo Onayı sonrası düşer. Kesilmiş satış irsaliyesinden **Faturalandırma** ekranında fatura oluşturulabilir. Eksik ve üretilebilir satırdan **Üretim emri** açılabilir. Rezervasyon / MRP henüz yoktur.
 * **Satın Alma, Satış ve Depo Onayı:** Satın alma/satış belgeleri (fatura veya irsaliye) kaydedilir; stok ancak **Depo Onayı** sonrası uygulanır. Depo sayım işlemleri anında stok günceller.
 * **Çoklu Vergi Yönetimi:** KDV, ÖTV ve sabit tutarlı vergiler tenant bazında tanımlanabilir. Varsayılan değerler işlem formuna otomatik gelir ve işlem özelinde değiştirilebilir.
 * **Belge + Stok Ayrımı:** Satış/satın alma belgesi oluşturulunca durum `PendingWarehouse` olur; depocu onaylayınca stok hareketleri yazılır ve durum `Issued` olur.
@@ -73,9 +75,11 @@ dotnet test MiniERP.Tests/MiniERP.Tests.csproj
 5. **Cari Yönetimi** üzerinden cari ve isteğe bağlı özel fiyatları tanımlayın.
 6. **Vergi Tanımları** üzerinden kullanılacak vergileri ve varsayılan değerlerini belirleyin.
 7. **Satın Alma** veya **Satış** ekranında belge oluşturun (stok henüz değişmez; durum: Depo onayı bekliyor).
-8. **Depo Onayı** ekranından belgeyi onaylayın (stok güncellenir).
-9. **Depo Sayım** ekranında manuel stok düzeltmelerini yönetin.
-10. Oluşan kayıtları **Ürün Hareketleri** ve **Faturalandırma** ekranlarından izleyin.
+8. **Depo Onayı** ekranından belgeyi inceleyip onaylayın (stok güncellenir; parti takibi açık satın alma kalemlerinde parti no zorunlu).
+9. Kesilmiş satış irsaliyesi için **Faturalandırma** ekranından **İrsaliyeden fatura oluştur** ile mali faturayı kesin (stok tekrar düşmez).
+10. **Depo Sayım** ekranında manuel stok düzeltmelerini yönetin (parti takibi açıksa girişte parti zorunlu; çıkışta boş = FEFO).
+11. Eksik mamül için **Üretim Emirleri** oluşturun → Serbest bırak → detaydan operasyonlara kısmi miktar bildirin (stok son adımda, bildirilen kadar; mamül partisi otomatik).
+12. Oluşan kayıtları **Ürün Hareketleri** ve **Faturalandırma** ekranlarından izleyin.
 
 ### Depocu rolü
 
@@ -85,14 +89,19 @@ Kayıt her zaman `Admin` oluşturur. Depocu için Users tablosunda `Role` değer
 UPDATE Users SET Role = N'Warehouse' WHERE Email = N'depocu@ornek.com';
 ```
 
-Depocu giriş yaptığında yalnızca **Depo Onayı** ekranını görür. Onay API’si: `POST /api/invoices/{id}/warehouse-approve` (roller: `Warehouse`, `Admin`).
+Depocu giriş yaptığında yalnızca **Depo Onayı** ekranını görür. Onay API’si: `POST /api/invoices/{id}/warehouse-approve` (roller: `Warehouse`, `Admin`). İsteğe bağlı gövde: `{ "lineLots": [{ "invoiceLineId", "lotNumber", "expiryDate?" }] }` — parti takibi açık satın alma kalemleri için zorunlu.
 
 ## Ana API Uçları
 
 - `POST /api/purchase-documents` — Satın alma belgesi (stoksuz, PendingWarehouse)
 - `POST /api/sales-documents` — Satış belgesi (stoksuz, PendingWarehouse)
-- `POST /api/invoices/{id}/warehouse-approve` — Depo onayı; stok hareketlerini uygular
+- `POST /api/invoices/{id}/warehouse-approve` — Depo onayı; stok hareketlerini uygular (body: `lineLots` opsiyonel/zorunlu)
+- `GET /api/products/{id}/lots` — Ürün parti stokları
+- `POST /api/invoices/{waybillId}/create-from-waybill` — Kesilmiş satış irsaliyesinden fatura (stoksuz)
 - `POST /api/stockmovements` — Yalnızca depo sayım/düzeltme
+- `GET/POST/PUT/DELETE /api/sales-orders` — Satış siparişleri (+ confirm/cancel/fulfill/availability)
+- `GET/POST/DELETE /api/production-orders` — Üretim emirleri (+ release/cancel)
+- `POST /api/production-orders/{id}/operations/{operationId}/complete` — Operasyona miktar bildir `{ quantity }` (son adımda orantılı stok)
 - `GET/PUT/DELETE /api/boms/by-product/{productId}` — Reçete (bileşen + operasyonlar; Admin yazma)
 - `GET/POST/PUT/DELETE /api/operations` — Operasyon tanımları (Admin yazma)
 

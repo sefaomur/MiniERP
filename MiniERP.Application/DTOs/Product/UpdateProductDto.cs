@@ -10,6 +10,7 @@ public class UpdateProductDto
     public ProductType ProductType { get; set; } = ProductType.Finished;
     public decimal Price { get; set; }
     public int CriticalStockLevel { get; set; }
+    public bool TrackLots { get; set; }
     public List<ProductAttributeValueDto> Attributes { get; set; } = new();
     public Guid? ParentProductId { get; set; }
 }

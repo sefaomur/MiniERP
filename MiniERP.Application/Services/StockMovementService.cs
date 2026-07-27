@@ -12,15 +12,18 @@ public class StockMovementService : IStockMovementService
 {
     private readonly IStockMovementRepository _movementRepository;
     private readonly IProductRepository _productRepository;
+    private readonly ILotStockService _lotStockService;
     private readonly IUnitOfWork _unitOfWork;
 
     public StockMovementService(
         IStockMovementRepository movementRepository,
         IProductRepository productRepository,
+        ILotStockService lotStockService,
         IUnitOfWork unitOfWork)
     {
         _movementRepository = movementRepository;
         _productRepository = productRepository;
+        _lotStockService = lotStockService;
         _unitOfWork = unitOfWork;
     }
 
@@ -49,9 +52,9 @@ public class StockMovementService : IStockMovementService
     public async Task<StockMovementDto> CreateAsync(CreateStockMovementDto dto)
     {
         // Satın alma / satış çok satırlı belge API'leri üzerinden yürütülür; bu uç yalnızca sayım/düzeltme içindir.
-        if (dto.Category is StockMovementCategory.Purchase or StockMovementCategory.Sales)
+        if (dto.Category is StockMovementCategory.Purchase or StockMovementCategory.Sales or StockMovementCategory.Production)
             throw new BusinessRuleException(
-                "Satın alma ve satış işlemleri için /api/purchase-documents veya /api/sales-documents uçlarını kullanın.");
+                "Satın alma, satış ve üretim işlemleri için ilgili belge uçlarını kullanın.");
 
         var product = await _productRepository.GetByIdAsync(dto.ProductId);
         if (product == null)
@@ -83,14 +86,12 @@ public class StockMovementService : IStockMovementService
         await _unitOfWork.BeginTransactionAsync();
         try
         {
-            await _movementRepository.AddAsync(movement);
-
             if (movementType == StockMovementType.Entry)
-                product.CurrentStock += dto.Quantity;
+                await _lotStockService.ApplyEntryAsync(product, movement, dto.LotNumber, dto.ExpiryDate);
             else
-                product.CurrentStock -= dto.Quantity;
+                await _lotStockService.ApplyIssueAsync(product, movement, dto.LotNumber);
 
-            _productRepository.Update(product);
+            await _movementRepository.AddAsync(movement);
 
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();

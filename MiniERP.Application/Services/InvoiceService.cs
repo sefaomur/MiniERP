@@ -1,3 +1,4 @@
+using MiniERP.Application.Common;
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Invoice;
@@ -13,17 +14,20 @@ public class InvoiceService : IInvoiceService
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly IProductRepository _productRepository;
     private readonly IStockMovementRepository _movementRepository;
+    private readonly ILotStockService _lotStockService;
     private readonly IUnitOfWork _unitOfWork;
 
     public InvoiceService(
         IInvoiceRepository invoiceRepository,
         IProductRepository productRepository,
         IStockMovementRepository movementRepository,
+        ILotStockService lotStockService,
         IUnitOfWork unitOfWork)
     {
         _invoiceRepository = invoiceRepository;
         _productRepository = productRepository;
         _movementRepository = movementRepository;
+        _lotStockService = lotStockService;
         _unitOfWork = unitOfWork;
     }
 
@@ -55,7 +59,7 @@ public class InvoiceService : IInvoiceService
         await _invoiceRepository.SaveChangesAsync();
     }
 
-    public async Task<InvoiceDto> ApproveWarehouseAsync(Guid id)
+    public async Task<InvoiceDto> ApproveWarehouseAsync(Guid id, ApproveWarehouseDto? dto = null)
     {
         var invoice = await _invoiceRepository.GetByIdAsync(id);
         if (invoice == null)
@@ -74,6 +78,10 @@ public class InvoiceService : IInvoiceService
             ? StockMovementType.Entry
             : StockMovementType.Issue;
 
+        var lotByLine = (dto?.LineLots ?? new List<ApproveWarehouseLineLotDto>())
+            .GroupBy(l => l.InvoiceLineId)
+            .ToDictionary(g => g.Key, g => g.First());
+
         await _unitOfWork.BeginTransactionAsync();
         try
         {
@@ -82,10 +90,6 @@ public class InvoiceService : IInvoiceService
                 var product = await _productRepository.GetByIdAsync(line.ProductId);
                 if (product == null)
                     throw new NotFoundException($"Ürün bulunamadı: {line.ProductId}");
-
-                if (movementType == StockMovementType.Issue && product.CurrentStock < line.Quantity)
-                    throw new BusinessRuleException(
-                        $"Yetersiz stok! Ürün: {product.Name} (Mevcut: {product.CurrentStock}, İstenen: {line.Quantity})");
 
                 var movement = new StockMovement
                 {
@@ -109,14 +113,29 @@ public class InvoiceService : IInvoiceService
                     }).ToList()
                 };
 
-                await _movementRepository.AddAsync(movement);
-
                 if (movementType == StockMovementType.Entry)
-                    product.CurrentStock += line.Quantity;
+                {
+                    string? lotNumber = null;
+                    DateTime? expiry = null;
+                    if (product.TrackLots)
+                    {
+                        if (!lotByLine.TryGetValue(line.Id, out var lotInfo) ||
+                            string.IsNullOrWhiteSpace(lotInfo.LotNumber))
+                        {
+                            throw new BusinessRuleException(
+                                $"Lot takibi açık ürün için lot numarası girin: {product.Name}");
+                        }
+                        lotNumber = lotInfo.LotNumber;
+                        expiry = lotInfo.ExpiryDate;
+                    }
+                    await _lotStockService.ApplyEntryAsync(product, movement, lotNumber, expiry);
+                }
                 else
-                    product.CurrentStock -= line.Quantity;
+                {
+                    await _lotStockService.ApplyIssueAsync(product, movement);
+                }
 
-                _productRepository.Update(product);
+                await _movementRepository.AddAsync(movement);
                 line.StockMovementId = movement.Id;
             }
 
@@ -134,6 +153,67 @@ public class InvoiceService : IInvoiceService
         return MapToDto(refreshed ?? invoice);
     }
 
+    public async Task<InvoiceDto> CreateInvoiceFromWaybillAsync(Guid waybillId)
+    {
+        var waybill = await _invoiceRepository.GetByIdAsync(waybillId);
+        if (waybill == null)
+            throw new NotFoundException("İrsaliye bulunamadı.");
+
+        if (waybill.DocumentKind != DocumentKind.Waybill)
+            throw new BusinessRuleException("Yalnızca irsaliyeden fatura oluşturulabilir.");
+
+        if (waybill.Type != InvoiceType.Sales)
+            throw new BusinessRuleException("Yalnızca satış irsaliyesinden fatura oluşturulabilir.");
+
+        if (waybill.Status != InvoiceStatus.Issued)
+            throw new BusinessRuleException("Yalnızca depo onayı tamamlanmış irsaliyeden fatura oluşturulabilir.");
+
+        var existing = await _invoiceRepository.GetBySourceWaybillIdAsync(waybillId);
+        if (existing != null)
+            throw new ConflictException("Bu irsaliye için zaten fatura oluşturulmuş.");
+
+        var invoice = new Invoice
+        {
+            InvoiceNumber = InvoiceNumberGenerator.Create("SAT"),
+            CustomerId = waybill.CustomerId,
+            Type = InvoiceType.Sales,
+            DocumentKind = DocumentKind.Invoice,
+            Status = InvoiceStatus.Issued,
+            IssueDate = DateTime.UtcNow,
+            Description = string.IsNullOrWhiteSpace(waybill.Description)
+                ? $"İrsaliye {waybill.InvoiceNumber} üzerinden faturalandırıldı."
+                : waybill.Description,
+            SourceWaybillId = waybill.Id,
+            SubTotal = waybill.SubTotal,
+            TaxTotal = waybill.TaxTotal,
+            GrandTotal = waybill.GrandTotal,
+            Lines = waybill.Lines.Select(l => new InvoiceLine
+            {
+                ProductId = l.ProductId,
+                ProductName = l.ProductName,
+                Quantity = l.Quantity,
+                UnitPrice = l.UnitPrice,
+                TaxAmount = l.TaxAmount,
+                LineTotal = l.LineTotal,
+                Taxes = l.Taxes.Select(t => new InvoiceLineTax
+                {
+                    TaxDefinitionId = t.TaxDefinitionId,
+                    TaxName = t.TaxName,
+                    TaxCode = t.TaxCode,
+                    CalculationType = t.CalculationType,
+                    AppliedValue = t.AppliedValue,
+                    TaxAmount = t.TaxAmount
+                }).ToList()
+            }).ToList()
+        };
+
+        await _invoiceRepository.AddAsync(invoice);
+        await _unitOfWork.SaveChangesAsync();
+
+        var refreshed = await _invoiceRepository.GetByIdAsync(invoice.Id);
+        return MapToDto(refreshed ?? invoice);
+    }
+
     public async Task DeleteAsync(Guid id)
     {
         var invoice = await _invoiceRepository.GetByIdAsync(id);
@@ -142,6 +222,13 @@ public class InvoiceService : IInvoiceService
 
         if (invoice.Status == InvoiceStatus.Paid)
             throw new BusinessRuleException("Ödenmiş fatura silinemez.");
+
+        if (invoice.DocumentKind == DocumentKind.Waybill)
+        {
+            var billing = await _invoiceRepository.GetBySourceWaybillIdAsync(id);
+            if (billing != null)
+                throw new BusinessRuleException("Bu irsaliyeden fatura oluşturulmuş; önce faturayı silin.");
+        }
 
         var movementIds = invoice.Lines
             .Where(l => l.StockMovementId.HasValue)
@@ -162,19 +249,7 @@ public class InvoiceService : IInvoiceService
                 if (product == null)
                     throw new NotFoundException($"Ürün bulunamadı: {movement.ProductId}");
 
-                if (movement.Type == StockMovementType.Entry)
-                {
-                    if (product.CurrentStock < movement.Quantity)
-                        throw new BusinessRuleException(
-                            $"Stok geri alınamıyor. Ürün: {product.Name} (Mevcut: {product.CurrentStock}, Geri alınacak: {movement.Quantity})");
-                    product.CurrentStock -= movement.Quantity;
-                }
-                else
-                {
-                    product.CurrentStock += movement.Quantity;
-                }
-
-                _productRepository.Update(product);
+                await _lotStockService.ReverseAsync(product, movement);
                 _movementRepository.Delete(movement);
             }
 
@@ -204,6 +279,8 @@ public class InvoiceService : IInvoiceService
         TaxTotal = i.TaxTotal,
         GrandTotal = i.GrandTotal,
         Description = i.Description,
+        SourceWaybillId = i.SourceWaybillId,
+        SourceWaybillNumber = i.SourceWaybill?.InvoiceNumber,
         CreatedAt = i.CreatedAt,
         Lines = i.Lines.Select(l => new InvoiceLineDto
         {

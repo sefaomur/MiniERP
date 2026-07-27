@@ -1,22 +1,14 @@
-import { Calendar, CheckCircle2, FileText, Package } from 'lucide-react';
-import { useInvoices, useApproveWarehouse } from '../hooks/useInvoices';
-import { getErrorMessage } from '../services/api';
+import { useState } from 'react';
+import { Calendar, Eye, FileText, Package } from 'lucide-react';
+import { WarehouseInvoiceDetailModal } from '../components/WarehouseInvoiceDetailModal';
+import { useInvoices } from '../hooks/useInvoices';
 import { DocumentKind, InvoiceStatus, InvoiceType } from '../types';
 
 export const Warehouse = () => {
   const { data: invoices, isLoading, isError } = useInvoices();
-  const approveMutation = useApproveWarehouse();
+  const [detailId, setDetailId] = useState<string | null>(null);
 
   const pending = (invoices ?? []).filter(i => i.status === InvoiceStatus.PendingWarehouse);
-
-  const handleApprove = (id: string, number: string) => {
-    if (!window.confirm(`${number} numaralı belgeyi onaylayıp stok hareketini uygulamak istiyor musunuz?`)) {
-      return;
-    }
-    approveMutation.mutate(id, {
-      onError: err => alert(getErrorMessage(err, 'Onay sırasında bir hata oluştu. Stok yetersiz olabilir.')),
-    });
-  };
 
   if (isLoading) return <div className="text-xl text-slate-600">Belgeler yükleniyor...</div>;
   if (isError) return <div className="text-xl text-red-500">Veriler yüklenirken hata oluştu!</div>;
@@ -96,28 +88,21 @@ export const Warehouse = () => {
                     </div>
                   </td>
                   <td className="p-4 font-medium text-slate-900">{inv.customerName}</td>
-                  <td className="p-4">
-                    <ul className="text-xs space-y-0.5">
-                      {inv.lines.map(l => (
-                        <li key={l.id}>
-                          {l.productName} × {l.quantity}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
+                  <td className="p-4 text-slate-700">{inv.lines.length} kalem</td>
                   <td className="p-4 font-bold text-slate-900">
                     ₺{inv.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
                   </td>
                   <td className="p-4 text-right">
-                    <button
-                      type="button"
-                      disabled={approveMutation.isPending}
-                      onClick={() => handleApprove(inv.id, inv.invoiceNumber)}
-                      className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-2 rounded-lg text-sm font-medium transition disabled:opacity-50"
-                    >
-                      <CheckCircle2 size={16} />
-                      Onayla
-                    </button>
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDetailId(inv.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 transition"
+                      >
+                        <Eye size={16} />
+                        İncele / Onayla
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))
@@ -125,6 +110,8 @@ export const Warehouse = () => {
           </tbody>
         </table>
       </div>
+
+      <WarehouseInvoiceDetailModal invoiceId={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
 };

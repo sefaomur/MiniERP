@@ -2,6 +2,7 @@ using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Invoice;
 using MiniERP.Application.Services;
+using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
 using MiniERP.Domain.Enums;
 using Moq;
@@ -13,14 +14,42 @@ public class InvoiceServiceTests
     private readonly Mock<IInvoiceRepository> _invoiceRepo = new();
     private readonly Mock<IProductRepository> _productRepo = new();
     private readonly Mock<IStockMovementRepository> _movementRepo = new();
+    private readonly Mock<ILotStockService> _lotStock = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
-    private InvoiceService CreateService() =>
-        new(
+    private InvoiceService CreateService()
+    {
+        _lotStock.Setup(s => s.ApplyEntryAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>(), It.IsAny<DateTime?>()))
+            .Callback<Product, StockMovement, string?, DateTime?>((p, m, _, _) =>
+            {
+                p.CurrentStock += m.Quantity;
+            })
+            .Returns(Task.CompletedTask);
+        _lotStock.Setup(s => s.ApplyIssueAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>()))
+            .Callback<Product, StockMovement, string?>((p, m, _) =>
+            {
+                if (p.CurrentStock < m.Quantity)
+                    throw new BusinessRuleException("Yetersiz stok");
+                p.CurrentStock -= m.Quantity;
+            })
+            .Returns(Task.CompletedTask);
+        _lotStock.Setup(s => s.ReverseAsync(It.IsAny<Product>(), It.IsAny<StockMovement>()))
+            .Callback<Product, StockMovement>((p, m) =>
+            {
+                if (m.Type == StockMovementType.Entry)
+                    p.CurrentStock -= m.Quantity;
+                else
+                    p.CurrentStock += m.Quantity;
+            })
+            .Returns(Task.CompletedTask);
+
+        return new(
             _invoiceRepo.Object,
             _productRepo.Object,
             _movementRepo.Object,
+            _lotStock.Object,
             _unitOfWork.Object);
+    }
 
     [Fact]
     public async Task ApproveWarehouseAsync_AppliesStockAndSetsIssued()
@@ -216,5 +245,134 @@ public class InvoiceServiceTests
         var service = CreateService();
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             service.UpdateStatusAsync(invoiceId, new UpdateInvoiceStatusDto { Status = InvoiceStatus.Paid }));
+    }
+
+    [Fact]
+    public async Task CreateInvoiceFromWaybillAsync_CopiesLinesWithoutStockAndLinksSource()
+    {
+        var waybillId = Guid.NewGuid();
+        var customerId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var waybill = new Invoice
+        {
+            Id = waybillId,
+            InvoiceNumber = "SIR-1",
+            CustomerId = customerId,
+            Customer = new Customer { Id = customerId, Name = "Müşteri" },
+            Type = InvoiceType.Sales,
+            DocumentKind = DocumentKind.Waybill,
+            Status = InvoiceStatus.Issued,
+            SubTotal = 100,
+            TaxTotal = 20,
+            GrandTotal = 120,
+            Lines =
+            {
+                new InvoiceLine
+                {
+                    ProductId = productId,
+                    ProductName = "Ürün",
+                    Quantity = 2,
+                    UnitPrice = 50,
+                    TaxAmount = 20,
+                    LineTotal = 120,
+                    StockMovementId = Guid.NewGuid(),
+                    Taxes =
+                    {
+                        new InvoiceLineTax
+                        {
+                            TaxDefinitionId = Guid.NewGuid(),
+                            TaxName = "KDV",
+                            TaxCode = "KDV18",
+                            AppliedValue = 18,
+                            TaxAmount = 20
+                        }
+                    }
+                }
+            }
+        };
+
+        _invoiceRepo.Setup(r => r.GetByIdAsync(waybillId)).ReturnsAsync(waybill);
+        _invoiceRepo.Setup(r => r.GetBySourceWaybillIdAsync(waybillId)).ReturnsAsync((Invoice?)null);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        Invoice? captured = null;
+        _invoiceRepo.Setup(r => r.AddAsync(It.IsAny<Invoice>()))
+            .Callback<Invoice>(i =>
+            {
+                captured = i;
+                i.Id = Guid.NewGuid();
+            })
+            .Returns(Task.CompletedTask);
+        _invoiceRepo.Setup(r => r.GetByIdAsync(It.Is<Guid>(id => id != waybillId)))
+            .ReturnsAsync(() => captured);
+
+        var service = CreateService();
+        var result = await service.CreateInvoiceFromWaybillAsync(waybillId);
+
+        Assert.NotNull(captured);
+        Assert.Equal(DocumentKind.Invoice, captured!.DocumentKind);
+        Assert.Equal(InvoiceStatus.Issued, captured.Status);
+        Assert.Equal(InvoiceType.Sales, captured.Type);
+        Assert.Equal(waybillId, captured.SourceWaybillId);
+        Assert.StartsWith("SAT-", captured.InvoiceNumber);
+        Assert.Single(captured.Lines);
+        Assert.Null(captured.Lines.First().StockMovementId);
+        Assert.Equal(120, result.GrandTotal);
+        Assert.Equal(waybillId, result.SourceWaybillId);
+        _movementRepo.Verify(r => r.AddAsync(It.IsAny<StockMovement>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateInvoiceFromWaybillAsync_AlreadyBilled_Throws()
+    {
+        var waybillId = Guid.NewGuid();
+        _invoiceRepo.Setup(r => r.GetByIdAsync(waybillId)).ReturnsAsync(new Invoice
+        {
+            Id = waybillId,
+            Type = InvoiceType.Sales,
+            DocumentKind = DocumentKind.Waybill,
+            Status = InvoiceStatus.Issued,
+            Lines = { new InvoiceLine { ProductId = Guid.NewGuid(), Quantity = 1 } }
+        });
+        _invoiceRepo.Setup(r => r.GetBySourceWaybillIdAsync(waybillId))
+            .ReturnsAsync(new Invoice { Id = Guid.NewGuid(), SourceWaybillId = waybillId });
+
+        var service = CreateService();
+        await Assert.ThrowsAsync<ConflictException>(() => service.CreateInvoiceFromWaybillAsync(waybillId));
+        _invoiceRepo.Verify(r => r.AddAsync(It.IsAny<Invoice>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateInvoiceFromWaybillAsync_NotIssued_Throws()
+    {
+        var waybillId = Guid.NewGuid();
+        _invoiceRepo.Setup(r => r.GetByIdAsync(waybillId)).ReturnsAsync(new Invoice
+        {
+            Id = waybillId,
+            Type = InvoiceType.Sales,
+            DocumentKind = DocumentKind.Waybill,
+            Status = InvoiceStatus.PendingWarehouse
+        });
+
+        var service = CreateService();
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateInvoiceFromWaybillAsync(waybillId));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WaybillWithBillingInvoice_Throws()
+    {
+        var waybillId = Guid.NewGuid();
+        _invoiceRepo.Setup(r => r.GetByIdAsync(waybillId)).ReturnsAsync(new Invoice
+        {
+            Id = waybillId,
+            DocumentKind = DocumentKind.Waybill,
+            Status = InvoiceStatus.Issued
+        });
+        _invoiceRepo.Setup(r => r.GetBySourceWaybillIdAsync(waybillId))
+            .ReturnsAsync(new Invoice { Id = Guid.NewGuid(), SourceWaybillId = waybillId });
+
+        var service = CreateService();
+        await Assert.ThrowsAsync<BusinessRuleException>(() => service.DeleteAsync(waybillId));
+        _unitOfWork.Verify(u => u.BeginTransactionAsync(default), Times.Never);
     }
 }

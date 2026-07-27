@@ -44,9 +44,16 @@ public class InvoicesController : ControllerBase
 
     [Authorize(Roles = $"{RoleNames.Warehouse},{RoleNames.Admin}")]
     [HttpPost("{id}/warehouse-approve")]
-    public async Task<IActionResult> ApproveWarehouse(Guid id)
+    public async Task<IActionResult> ApproveWarehouse(Guid id, [FromBody] ApproveWarehouseDto? dto = null)
     {
-        var result = await _service.ApproveWarehouseAsync(id);
+        var result = await _service.ApproveWarehouseAsync(id, dto);
+        return Ok(result);
+    }
+
+    [HttpPost("{waybillId}/create-from-waybill")]
+    public async Task<IActionResult> CreateFromWaybill(Guid waybillId)
+    {
+        var result = await _service.CreateInvoiceFromWaybillAsync(waybillId);
         return Ok(result);
     }
 

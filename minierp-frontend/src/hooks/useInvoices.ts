@@ -12,6 +12,17 @@ export const useInvoices = () => {
   });
 };
 
+export const useInvoice = (id: string | null) => {
+  return useQuery({
+    queryKey: ['invoice', id],
+    queryFn: async () => {
+      const response = await api.get<Invoice>(`/Invoices/${id}`);
+      return response.data;
+    },
+    enabled: !!id,
+  });
+};
+
 export const useUpdateInvoiceStatus = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -27,14 +38,36 @@ export const useUpdateInvoiceStatus = () => {
 export const useApproveWarehouse = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const response = await api.post<Invoice>(`/Invoices/${id}/warehouse-approve`);
+    mutationFn: async ({
+      id,
+      lineLots,
+    }: {
+      id: string;
+      lineLots?: { invoiceLineId: string; lotNumber: string; expiryDate?: string | null }[];
+    }) => {
+      const response = await api.post<Invoice>(`/Invoices/${id}/warehouse-approve`, {
+        lineLots: lineLots ?? [],
+      });
+      return response.data;
+    },
+    onSuccess: (_data, { id }) => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['invoice', id] });
+      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
+};
+
+export const useCreateInvoiceFromWaybill = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (waybillId: string) => {
+      const response = await api.post<Invoice>(`/Invoices/${waybillId}/create-from-waybill`);
       return response.data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
-      queryClient.invalidateQueries({ queryKey: ['products'] });
     },
   });
 };
