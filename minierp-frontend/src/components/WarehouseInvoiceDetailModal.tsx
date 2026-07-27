@@ -3,6 +3,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { Modal } from './Modal';
 import { useInvoice, useApproveWarehouse } from '../hooks/useInvoices';
 import { useProducts } from '../hooks/useProducts';
+import { useWarehouses } from '../hooks/useWarehouses';
 import { getErrorMessage } from '../services/api';
 import { DocumentKind, InvoiceStatus, InvoiceType } from '../types';
 
@@ -17,8 +18,19 @@ const money = (n: number) =>
 export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInvoiceDetailModalProps) => {
   const { data: invoice, isLoading, isError } = useInvoice(invoiceId);
   const { data: products } = useProducts();
+  const { data: warehouses } = useWarehouses();
   const approveMutation = useApproveWarehouse();
   const [lotByLine, setLotByLine] = useState<Record<string, { lotNumber: string; expiryDate: string }>>({});
+  const [warehouseId, setWarehouseId] = useState('');
+
+  const defaultWarehouseId = useMemo(
+    () => (warehouses ?? []).find(w => w.isDefault)?.id ?? (warehouses ?? [])[0]?.id ?? '',
+    [warehouses]
+  );
+
+  useEffect(() => {
+    if (defaultWarehouseId && !warehouseId) setWarehouseId(defaultWarehouseId);
+  }, [defaultWarehouseId, warehouseId]);
 
   const stockProducts = useMemo(() => {
     const list = [];
@@ -69,7 +81,7 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
       return;
     }
     approveMutation.mutate(
-      { id: invoice.id, lineLots },
+      { id: invoice.id, lineLots, warehouseId: warehouseId || null },
       {
         onSuccess: () => onClose(),
         onError: err => alert(getErrorMessage(err, 'Onay sırasında bir hata oluştu. Stok yetersiz olabilir.')),
@@ -138,6 +150,21 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
                 <div className="text-slate-800">{invoice.description}</div>
               </div>
             )}
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">Depo</label>
+            <select
+              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              value={warehouseId}
+              onChange={e => setWarehouseId(e.target.value)}
+            >
+              {(warehouses ?? []).filter(w => w.isActive).map(w => (
+                <option key={w.id} value={w.id}>
+                  {w.name}{w.isDefault ? ' (varsayılan)' : ''}
+                </option>
+              ))}
+            </select>
           </div>
 
           {invoice.type === InvoiceType.Sales && (

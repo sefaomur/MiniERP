@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.Product;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.API.Extensions;
@@ -27,12 +28,12 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll()
-    {
-        return Ok(await _productService.GetAllProductsAsync());
-    }
+    [Authorize(Roles = RoleNames.ProductRead)]
+    public async Task<IActionResult> GetAll() =>
+        Ok(await _productService.GetAllProductsAsync());
 
     [HttpGet("{id}")]
+    [Authorize(Roles = RoleNames.ProductRead)]
     public async Task<IActionResult> GetById(Guid id)
     {
         var product = await _productService.GetProductByIdAsync(id);
@@ -40,10 +41,12 @@ public class ProductsController : ControllerBase
     }
 
     [HttpGet("{id}/lots")]
+    [Authorize(Roles = RoleNames.ProductRead)]
     public async Task<IActionResult> GetLots(Guid id) =>
         Ok(await _productService.GetLotsAsync(id));
 
     [HttpPost]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Create([FromBody] CreateProductDto dto)
     {
         await _createValidator.ValidateAndThrowAsync(dto);
@@ -52,6 +55,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPut("{id}")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateProductDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
@@ -60,6 +64,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Delete(Guid id)
     {
         await _productService.DeleteProductAsync(id);

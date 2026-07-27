@@ -14,6 +14,7 @@ public class StockMovementServiceTests
     private readonly Mock<IStockMovementRepository> _movementRepo = new();
     private readonly Mock<IProductRepository> _productRepo = new();
     private readonly Mock<ILotStockService> _lotStock = new();
+    private readonly Mock<IWarehouseService> _warehouses = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
     private StockMovementService CreateService()
@@ -21,16 +22,18 @@ public class StockMovementServiceTests
         _lotStock.Setup(s => s.ApplyEntryAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>(), It.IsAny<DateTime?>()))
             .Callback<Product, StockMovement, string?, DateTime?>((p, m, _, _) => p.CurrentStock += m.Quantity)
             .Returns(Task.CompletedTask);
-        _lotStock.Setup(s => s.ApplyIssueAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>()))
-            .Callback<Product, StockMovement, string?>((p, m, _) =>
+        _lotStock.Setup(s => s.ApplyIssueAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>(), It.IsAny<bool>()))
+            .Callback<Product, StockMovement, string?, bool>((p, m, _, _) =>
             {
                 if (p.CurrentStock < m.Quantity)
                     throw new BusinessRuleException("Yetersiz stok");
                 p.CurrentStock -= m.Quantity;
             })
             .Returns(Task.CompletedTask);
+        _warehouses.Setup(w => w.ResolveWarehouseIdAsync(It.IsAny<Guid?>()))
+            .ReturnsAsync(Guid.Parse("11111111-1111-1111-1111-111111111111"));
 
-        return new(_movementRepo.Object, _productRepo.Object, _lotStock.Object, _unitOfWork.Object);
+        return new(_movementRepo.Object, _productRepo.Object, _lotStock.Object, _warehouses.Object, _unitOfWork.Object);
     }
 
     [Fact]
@@ -117,6 +120,6 @@ public class StockMovementServiceTests
             UnitPrice = 0
         }));
 
-        _unitOfWork.Verify(u => u.BeginTransactionAsync(default), Times.Never);
+        _unitOfWork.Verify(u => u.RollbackTransactionAsync(default), Times.Once);
     }
 }

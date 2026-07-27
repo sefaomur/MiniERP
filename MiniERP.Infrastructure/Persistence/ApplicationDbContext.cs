@@ -40,11 +40,19 @@ public class ApplicationDbContext : DbContext
     public DbSet<Operation> Operations { get; set; }
     public DbSet<SalesOrder> SalesOrders { get; set; }
     public DbSet<SalesOrderLine> SalesOrderLines { get; set; }
+    public DbSet<PurchaseOrder> PurchaseOrders { get; set; }
+    public DbSet<PurchaseOrderLine> PurchaseOrderLines { get; set; }
     public DbSet<ProductionOrder> ProductionOrders { get; set; }
     public DbSet<ProductionOrderLine> ProductionOrderLines { get; set; }
     public DbSet<ProductionOrderOperation> ProductionOrderOperations { get; set; }
     public DbSet<InventoryLot> InventoryLots { get; set; }
     public DbSet<StockMovementLot> StockMovementLots { get; set; }
+    public DbSet<DocumentSequence> DocumentSequences { get; set; }
+    public DbSet<AuditLog> AuditLogs { get; set; }
+    public DbSet<Warehouse> Warehouses { get; set; }
+    public DbSet<ProductStock> ProductStocks { get; set; }
+    public DbSet<StockTransfer> StockTransfers { get; set; }
+    public DbSet<StockTransferLine> StockTransferLines { get; set; }
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -71,11 +79,19 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<Operation>().HasQueryFilter(o => o.TenantId == _currentTenantId);
         modelBuilder.Entity<SalesOrder>().HasQueryFilter(o => o.TenantId == _currentTenantId);
         modelBuilder.Entity<SalesOrderLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
+        modelBuilder.Entity<PurchaseOrder>().HasQueryFilter(o => o.TenantId == _currentTenantId);
+        modelBuilder.Entity<PurchaseOrderLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductionOrder>().HasQueryFilter(o => o.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductionOrderLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductionOrderOperation>().HasQueryFilter(o => o.TenantId == _currentTenantId);
         modelBuilder.Entity<InventoryLot>().HasQueryFilter(l => l.TenantId == _currentTenantId);
         modelBuilder.Entity<StockMovementLot>().HasQueryFilter(l => l.TenantId == _currentTenantId);
+        modelBuilder.Entity<DocumentSequence>().HasQueryFilter(s => s.TenantId == _currentTenantId);
+        modelBuilder.Entity<AuditLog>().HasQueryFilter(a => a.TenantId == _currentTenantId);
+        modelBuilder.Entity<Warehouse>().HasQueryFilter(w => w.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductStock>().HasQueryFilter(s => s.TenantId == _currentTenantId);
+        modelBuilder.Entity<StockTransfer>().HasQueryFilter(t => t.TenantId == _currentTenantId);
+        modelBuilder.Entity<StockTransferLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
 
         modelBuilder.Entity<Product>()
             .HasIndex(p => new { p.TenantId, p.Sku })
@@ -299,6 +315,12 @@ public class ApplicationDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<SalesOrder>()
+            .HasOne(o => o.Warehouse)
+            .WithMany()
+            .HasForeignKey(o => o.WarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<SalesOrder>()
             .HasMany(o => o.Lines)
             .WithOne(l => l.SalesOrder)
             .HasForeignKey(l => l.SalesOrderId)
@@ -311,6 +333,44 @@ public class ApplicationDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<SalesOrderLine>()
+            .Property(l => l.UnitPrice)
+            .HasPrecision(18, 2);
+
+        modelBuilder.Entity<PurchaseOrder>()
+            .HasIndex(o => new { o.TenantId, o.OrderNumber })
+            .IsUnique();
+
+        modelBuilder.Entity<PurchaseOrder>()
+            .HasOne(o => o.Supplier)
+            .WithMany()
+            .HasForeignKey(o => o.SupplierId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<PurchaseOrder>()
+            .HasOne(o => o.Warehouse)
+            .WithMany()
+            .HasForeignKey(o => o.WarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<PurchaseOrder>()
+            .HasOne(o => o.LastReceivedInvoice)
+            .WithMany()
+            .HasForeignKey(o => o.LastReceivedInvoiceId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<PurchaseOrder>()
+            .HasMany(o => o.Lines)
+            .WithOne(l => l.PurchaseOrder)
+            .HasForeignKey(l => l.PurchaseOrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<PurchaseOrderLine>()
+            .HasOne(l => l.Product)
+            .WithMany()
+            .HasForeignKey(l => l.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<PurchaseOrderLine>()
             .Property(l => l.UnitPrice)
             .HasPrecision(18, 2);
 
@@ -357,7 +417,7 @@ public class ApplicationDbContext : DbContext
             .HasPrecision(18, 4);
 
         modelBuilder.Entity<InventoryLot>()
-            .HasIndex(l => new { l.TenantId, l.ProductId, l.LotNumber })
+            .HasIndex(l => new { l.TenantId, l.ProductId, l.WarehouseId, l.LotNumber })
             .IsUnique();
 
         modelBuilder.Entity<InventoryLot>()
@@ -365,6 +425,70 @@ public class ApplicationDbContext : DbContext
             .WithMany(p => p.Lots)
             .HasForeignKey(l => l.ProductId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<InventoryLot>()
+            .HasOne(l => l.Warehouse)
+            .WithMany()
+            .HasForeignKey(l => l.WarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<StockMovement>()
+            .HasOne(m => m.Warehouse)
+            .WithMany()
+            .HasForeignKey(m => m.WarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Warehouse>()
+            .HasIndex(w => new { w.TenantId, w.Code })
+            .IsUnique();
+
+        modelBuilder.Entity<Warehouse>()
+            .Property(w => w.Code)
+            .HasMaxLength(32);
+
+        modelBuilder.Entity<ProductStock>()
+            .HasIndex(s => new { s.TenantId, s.ProductId, s.WarehouseId })
+            .IsUnique();
+
+        modelBuilder.Entity<ProductStock>()
+            .HasOne(s => s.Product)
+            .WithMany()
+            .HasForeignKey(s => s.ProductId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ProductStock>()
+            .HasOne(s => s.Warehouse)
+            .WithMany()
+            .HasForeignKey(s => s.WarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<StockTransfer>()
+            .HasIndex(t => new { t.TenantId, t.TransferNumber })
+            .IsUnique();
+
+        modelBuilder.Entity<StockTransfer>()
+            .HasOne(t => t.FromWarehouse)
+            .WithMany()
+            .HasForeignKey(t => t.FromWarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<StockTransfer>()
+            .HasOne(t => t.ToWarehouse)
+            .WithMany()
+            .HasForeignKey(t => t.ToWarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<StockTransferLine>()
+            .HasOne(l => l.StockTransfer)
+            .WithMany(t => t.Lines)
+            .HasForeignKey(l => l.StockTransferId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<StockTransferLine>()
+            .HasOne(l => l.Product)
+            .WithMany()
+            .HasForeignKey(l => l.ProductId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<StockMovementLot>()
             .HasOne(l => l.StockMovement)
@@ -377,6 +501,33 @@ public class ApplicationDbContext : DbContext
             .WithMany()
             .HasForeignKey(l => l.InventoryLotId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<DocumentSequence>()
+            .HasIndex(s => new { s.TenantId, s.DocumentType, s.Year })
+            .IsUnique();
+
+        modelBuilder.Entity<DocumentSequence>()
+            .Property(s => s.DocumentType)
+            .HasMaxLength(16);
+
+        modelBuilder.Entity<AuditLog>()
+            .HasIndex(a => new { a.TenantId, a.CreatedAt });
+
+        modelBuilder.Entity<AuditLog>()
+            .Property(a => a.Action)
+            .HasMaxLength(64);
+
+        modelBuilder.Entity<AuditLog>()
+            .Property(a => a.EntityType)
+            .HasMaxLength(64);
+
+        modelBuilder.Entity<AuditLog>()
+            .Property(a => a.EntityNumber)
+            .HasMaxLength(64);
+
+        modelBuilder.Entity<AuditLog>()
+            .Property(a => a.Summary)
+            .HasMaxLength(500);
 
         // Parasal alanlar için kesinlik.
         modelBuilder.Entity<Invoice>(b =>

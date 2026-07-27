@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal } from './Modal';
 import { useProducts } from '../hooks/useProducts';
 import { useCreateStockMovement } from '../hooks/useStockMovements';
+import { useWarehouses } from '../hooks/useWarehouses';
 import { getErrorMessage } from '../services/api';
 import { StockMovementCategory, StockMovementType } from '../types';
 import { ProductInfoCard } from './ProductInfoCard';
@@ -14,11 +15,13 @@ interface MovementFormModalProps {
 
 export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalProps) => {
   const { data: products } = useProducts();
+  const { data: warehouses } = useWarehouses();
   const createMutation = useCreateStockMovement();
 
   const [formData, setFormData] = useState({
     mainProductId: '',
     productId: '',
+    warehouseId: '',
     type: StockMovementType.Issue,
     quantity: 1,
     unitPrice: 0,
@@ -31,6 +34,7 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
     setFormData({
       mainProductId: '',
       productId: '',
+      warehouseId: '',
       type: StockMovementType.Issue,
       quantity: 1,
       unitPrice: 0,
@@ -79,6 +83,7 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
         description: formData.description,
         lotNumber: trackLots ? formData.lotNumber.trim() || null : null,
         expiryDate: trackLots && isEntry && formData.expiryDate ? formData.expiryDate : null,
+        warehouseId: formData.warehouseId || null,
       },
       {
         onSuccess: () => handleClose(),
@@ -99,6 +104,22 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
           >
             <option value={StockMovementType.Entry}>Stok Fazlası (Girişi Artır)</option>
             <option value={StockMovementType.Issue}>Fire / Kayıp (Stoğu Azalt)</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1">Depo</label>
+          <select
+            className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+            value={formData.warehouseId}
+            onChange={e => setFormData({ ...formData, warehouseId: e.target.value })}
+          >
+            <option value="">Varsayılan depo</option>
+            {(warehouses ?? []).filter(w => w.isActive).map(w => (
+              <option key={w.id} value={w.id}>
+                {w.name}{w.isDefault ? ' (varsayılan)' : ''}
+              </option>
+            ))}
           </select>
         </div>
 

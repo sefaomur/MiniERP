@@ -2,12 +2,13 @@ using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.API.Extensions;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.TradeDocument;
 using MiniERP.Application.Services.Interfaces;
 
 namespace MiniERP.API.Controllers;
 
-[Authorize]
+[Authorize(Roles = RoleNames.PurchasingOps)]
 [ApiController]
 [Route("api/purchase-documents")]
 public class PurchaseDocumentsController : ControllerBase

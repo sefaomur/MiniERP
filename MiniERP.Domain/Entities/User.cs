@@ -8,5 +8,7 @@ public class User : BaseEntity, IMustHaveTenant
     public string FullName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
-    public string Role { get; set; } = "User";
+    /// <summary>RoleNames sabitlerinden biri.</summary>
+    public string Role { get; set; } = "Admin";
+    public bool IsActive { get; set; } = true;
 }

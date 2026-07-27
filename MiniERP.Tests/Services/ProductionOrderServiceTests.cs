@@ -17,6 +17,9 @@ public class ProductionOrderServiceTests
     private readonly Mock<ISalesOrderRepository> _salesOrderRepo = new();
     private readonly Mock<IStockMovementRepository> _movementRepo = new();
     private readonly Mock<ILotStockService> _lotStock = new();
+    private readonly Mock<IDocumentNumberService> _docNumbers = new();
+    private readonly Mock<IAuditService> _audit = new();
+    private readonly Mock<IWarehouseService> _warehouses = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
     private ProductionOrderService CreateService()
@@ -24,14 +27,20 @@ public class ProductionOrderServiceTests
         _lotStock.Setup(s => s.ApplyEntryAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>(), It.IsAny<DateTime?>()))
             .Callback<Product, StockMovement, string?, DateTime?>((p, m, _, _) => p.CurrentStock += m.Quantity)
             .Returns(Task.CompletedTask);
-        _lotStock.Setup(s => s.ApplyIssueAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>()))
-            .Callback<Product, StockMovement, string?>((p, m, _) =>
+        _lotStock.Setup(s => s.ApplyIssueAsync(It.IsAny<Product>(), It.IsAny<StockMovement>(), It.IsAny<string?>(), It.IsAny<bool>()))
+            .Callback<Product, StockMovement, string?, bool>((p, m, _, _) =>
             {
                 if (p.CurrentStock < m.Quantity)
                     throw new BusinessRuleException($"Yetersiz bileşen stoku: {p.Name}");
                 p.CurrentStock -= m.Quantity;
             })
             .Returns(Task.CompletedTask);
+        _docNumbers.Setup(d => d.NextAsync(It.IsAny<string>()))
+            .ReturnsAsync((string t) => $"{t}-2026-000001");
+        _audit.Setup(a => a.LogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+        _warehouses.Setup(w => w.ResolveWarehouseIdAsync(It.IsAny<Guid?>()))
+            .ReturnsAsync(Guid.Parse("11111111-1111-1111-1111-111111111111"));
 
         return new(
             _orderRepo.Object,
@@ -40,6 +49,9 @@ public class ProductionOrderServiceTests
             _salesOrderRepo.Object,
             _movementRepo.Object,
             _lotStock.Object,
+            _docNumbers.Object,
+            _audit.Object,
+            _warehouses.Object,
             _unitOfWork.Object);
     }
 

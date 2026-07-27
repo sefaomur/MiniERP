@@ -11,6 +11,9 @@ public class StockMovement : BaseEntity, IMustHaveTenant
     public Guid ProductId { get; set; }
     public Product? Product { get; set; }
 
+    public Guid WarehouseId { get; set; }
+    public Warehouse? Warehouse { get; set; }
+
     // 2. Bu işlem hangi Cari ile yapıldı? (İsteğe bağlı, sayım firesi falan olabilir diye nullable yapıyoruz)
     public Guid? CustomerId { get; set; }
     public Customer? Customer { get; set; }

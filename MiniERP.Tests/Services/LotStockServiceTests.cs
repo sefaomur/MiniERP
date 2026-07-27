@@ -11,16 +11,37 @@ public class LotStockServiceTests
 {
     private readonly Mock<IInventoryLotRepository> _lotRepo = new();
     private readonly Mock<IProductRepository> _productRepo = new();
+    private readonly Mock<IProductStockRepository> _stockRepo = new();
+    private readonly Guid _warehouseId = Guid.NewGuid();
 
-    private LotStockService CreateService() => new(_lotRepo.Object, _productRepo.Object);
+    private LotStockService CreateService() =>
+        new(_lotRepo.Object, _productRepo.Object, _stockRepo.Object);
+
+    private void SetupBalance(Guid productId, int qty)
+    {
+        var balance = new ProductStock
+        {
+            ProductId = productId,
+            WarehouseId = _warehouseId,
+            Quantity = qty
+        };
+        _stockRepo.Setup(r => r.GetAsync(productId, _warehouseId)).ReturnsAsync(balance);
+    }
 
     [Fact]
     public async Task ApplyEntryAsync_TrackLots_CreatesLotAndIncreasesStock()
     {
         var product = new Product { Id = Guid.NewGuid(), Name = "Panel", TrackLots = true, CurrentStock = 0 };
-        var movement = new StockMovement { Quantity = 10, Type = StockMovementType.Entry };
+        var movement = new StockMovement
+        {
+            Quantity = 10,
+            Type = StockMovementType.Entry,
+            WarehouseId = _warehouseId
+        };
+        SetupBalance(product.Id, 0);
         InventoryLot? added = null;
-        _lotRepo.Setup(r => r.GetByProductAndLotNumberAsync(product.Id, "L1")).ReturnsAsync((InventoryLot?)null);
+        _lotRepo.Setup(r => r.GetByProductWarehouseAndLotAsync(product.Id, _warehouseId, "L1"))
+            .ReturnsAsync((InventoryLot?)null);
         _lotRepo.Setup(r => r.AddAsync(It.IsAny<InventoryLot>()))
             .Callback<InventoryLot>(l => added = l)
             .Returns(Task.CompletedTask);
@@ -30,6 +51,7 @@ public class LotStockServiceTests
         Assert.Equal(10, product.CurrentStock);
         Assert.NotNull(added);
         Assert.Equal("L1", added!.LotNumber);
+        Assert.Equal(_warehouseId, added.WarehouseId);
         Assert.Equal(10, added.Quantity);
         Assert.Single(movement.Lots);
     }
@@ -39,10 +61,18 @@ public class LotStockServiceTests
     {
         var productId = Guid.NewGuid();
         var product = new Product { Id = productId, Name = "Panel", TrackLots = true, CurrentStock = 15 };
+        var movement = new StockMovement
+        {
+            Quantity = 7,
+            Type = StockMovementType.Issue,
+            WarehouseId = _warehouseId
+        };
+        SetupBalance(productId, 15);
         var lotA = new InventoryLot
         {
             Id = Guid.NewGuid(),
             ProductId = productId,
+            WarehouseId = _warehouseId,
             LotNumber = "A",
             Quantity = 5,
             ExpiryDate = DateTime.UtcNow.Date.AddDays(10)
@@ -51,13 +81,14 @@ public class LotStockServiceTests
         {
             Id = Guid.NewGuid(),
             ProductId = productId,
+            WarehouseId = _warehouseId,
             LotNumber = "B",
             Quantity = 10,
             ExpiryDate = DateTime.UtcNow.Date.AddDays(30)
         };
-        _lotRepo.Setup(r => r.GetAvailableFefoAsync(productId)).ReturnsAsync(new[] { lotA, lotB });
+        _lotRepo.Setup(r => r.GetAvailableFefoAsync(productId, _warehouseId))
+            .ReturnsAsync(new List<InventoryLot> { lotA, lotB });
 
-        var movement = new StockMovement { Quantity = 7, Type = StockMovementType.Issue };
         await CreateService().ApplyIssueAsync(product, movement);
 
         Assert.Equal(0, lotA.Quantity);
@@ -69,8 +100,60 @@ public class LotStockServiceTests
     [Fact]
     public async Task ApplyEntryAsync_TrackLots_MissingLot_Throws()
     {
-        var product = new Product { TrackLots = true, Name = "X", CurrentStock = 0 };
+        var product = new Product { TrackLots = true, Name = "X", CurrentStock = 0, Id = Guid.NewGuid() };
+        var movement = new StockMovement { Quantity = 1, WarehouseId = _warehouseId };
+        SetupBalance(product.Id, 0);
+
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            CreateService().ApplyEntryAsync(product, new StockMovement { Quantity = 1 }, null));
+            CreateService().ApplyEntryAsync(product, movement, null));
+    }
+
+    [Fact]
+    public async Task ReserveAsync_IncreasesReserved_AndBlocksFreeIssue()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Panel", TrackLots = false, CurrentStock = 10 };
+        SetupBalance(productId, 10);
+
+        await CreateService().ReserveAsync(product, _warehouseId, 7);
+
+        var balance = await _stockRepo.Object.GetAsync(productId, _warehouseId);
+        Assert.Equal(7, balance!.ReservedQuantity);
+
+        var movement = new StockMovement
+        {
+            Quantity = 5,
+            Type = StockMovementType.Issue,
+            WarehouseId = _warehouseId
+        };
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().ApplyIssueAsync(product, movement));
+    }
+
+    [Fact]
+    public async Task ApplyIssueAsync_ConsumeReservation_DecrementsBoth()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Panel", TrackLots = false, CurrentStock = 10 };
+        var balance = new ProductStock
+        {
+            ProductId = productId,
+            WarehouseId = _warehouseId,
+            Quantity = 10,
+            ReservedQuantity = 4
+        };
+        _stockRepo.Setup(r => r.GetAsync(productId, _warehouseId)).ReturnsAsync(balance);
+
+        var movement = new StockMovement
+        {
+            Quantity = 4,
+            Type = StockMovementType.Issue,
+            WarehouseId = _warehouseId
+        };
+        await CreateService().ApplyIssueAsync(product, movement, null, consumeReservation: true);
+
+        Assert.Equal(6, balance.Quantity);
+        Assert.Equal(0, balance.ReservedQuantity);
+        Assert.Equal(6, product.CurrentStock);
     }
 }

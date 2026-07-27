@@ -13,6 +13,7 @@ public class StockMovementRepository : IStockMovementRepository
     {
         return await _context.StockMovements
             .Include(m => m.Product)
+            .Include(m => m.Warehouse)
             .Include(m => m.Customer)
             .Include(m => m.Taxes)
             .OrderByDescending(m => m.CreatedAt) // En yeni hareketler en üstte gelsin

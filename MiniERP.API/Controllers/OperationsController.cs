@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MiniERP.Application.Common;
 using MiniERP.Application.DTOs.Operation;
 using MiniERP.Application.Services.Interfaces;
 
@@ -26,9 +27,11 @@ public class OperationsController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Production}")]
     public async Task<IActionResult> GetAll() => Ok(await _service.GetAllAsync());
 
     [HttpGet("{id}")]
+    [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Production}")]
     public async Task<IActionResult> GetById(Guid id)
     {
         var result = await _service.GetByIdAsync(id);
@@ -36,7 +39,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Create([FromBody] CreateOperationDto dto)
     {
         await _createValidator.ValidateAndThrowAsync(dto);
@@ -45,7 +48,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPut("{id}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateOperationDto dto)
     {
         await _updateValidator.ValidateAndThrowAsync(dto);
@@ -54,7 +57,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpDelete("{id}")]
-    [Authorize(Roles = "Admin")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Delete(Guid id)
     {
         await _service.DeleteAsync(id);

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
+using MiniERP.Application.Common;
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Auth;
@@ -16,15 +17,18 @@ public class AuthService : IAuthService
 {
     private readonly IUserRepository _userRepository;
     private readonly ITaxDefinitionRepository _taxDefinitionRepository;
+    private readonly IWarehouseRepository _warehouseRepository;
     private readonly IConfiguration _configuration;
 
     public AuthService(
         IUserRepository userRepository,
         ITaxDefinitionRepository taxDefinitionRepository,
+        IWarehouseRepository warehouseRepository,
         IConfiguration configuration)
     {
         _userRepository = userRepository;
         _taxDefinitionRepository = taxDefinitionRepository;
+        _warehouseRepository = warehouseRepository;
         _configuration = configuration;
     }
 
@@ -37,9 +41,10 @@ public class AuthService : IAuthService
         var user = new User
         {
             FullName = dto.FullName,
-            Email = dto.Email,
+            Email = dto.Email.Trim().ToLowerInvariant(),
             TenantId = Guid.NewGuid().ToString(),
-            Role = "Admin",
+            Role = RoleNames.Admin,
+            IsActive = true,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password)
         };
 
@@ -55,6 +60,14 @@ public class AuthService : IAuthService
             IsDefault = true,
             IsActive = true
         });
+        await _warehouseRepository.AddAsync(new Warehouse
+        {
+            TenantId = user.TenantId,
+            Code = "ANA",
+            Name = "Ana Depo",
+            IsDefault = true,
+            IsActive = true
+        });
         await _userRepository.SaveChangesAsync();
 
         return GenerateToken(user);
@@ -62,9 +75,12 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
     {
-        var user = await _userRepository.GetByEmailAsync(dto.Email);
+        var user = await _userRepository.GetByEmailAsync(dto.Email.Trim());
         if (user == null)
             throw new UnauthorizedAppException("Kullanıcı bulunamadı.");
+
+        if (!user.IsActive)
+            throw new UnauthorizedAppException("Hesabınız pasif. Yöneticinize başvurun.");
 
         var isPasswordValid = BCrypt.Net.BCrypt.Verify(dto.Password, user.PasswordHash);
         if (!isPasswordValid)
@@ -84,6 +100,7 @@ public class AuthService : IAuthService
         var claims = new[]
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(JwtRegisteredClaimNames.Email, user.Email),
             new Claim("FullName", user.FullName),
             new Claim("TenantId", user.TenantId),

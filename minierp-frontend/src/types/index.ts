@@ -149,11 +149,72 @@ export interface CreateProductDto {
 export interface InventoryLot {
   id: string;
   productId: string;
+  warehouseId: string;
+  warehouseName: string;
   lotNumber: string;
   quantity: number;
   expiryDate?: string | null;
   createdAt: string;
 }
+
+export interface Warehouse {
+  id: string;
+  code: string;
+  name: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export interface CreateWarehouseDto {
+  code: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface UpdateWarehouseDto {
+  code: string;
+  name: string;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
+export enum StockTransferStatus {
+  Draft = 1,
+  Completed = 2,
+  Cancelled = 3
+}
+
+export interface StockTransferLine {
+  id: string;
+  productId: string;
+  productName: string;
+  productSku: string;
+  quantity: number;
+  lotNumber?: string | null;
+}
+
+export interface StockTransfer {
+  id: string;
+  transferNumber: string;
+  fromWarehouseId: string;
+  fromWarehouseName: string;
+  toWarehouseId: string;
+  toWarehouseName: string;
+  status: StockTransferStatus;
+  description?: string | null;
+  createdAt: string;
+  completedAt?: string | null;
+  lines: StockTransferLine[];
+}
+
+export interface CreateStockTransferDto {
+  fromWarehouseId: string;
+  toWarehouseId: string;
+  description?: string | null;
+  completeImmediately?: boolean;
+  lines: { productId: string; quantity: number; lotNumber?: string | null }[];
+}
+
 
 export interface CreateCustomerDto {
   name: string;
@@ -295,6 +356,7 @@ export interface CreateStockMovementDto {
   description?: string | null;
   lotNumber?: string | null;
   expiryDate?: string | null;
+  warehouseId?: string | null;
 }
 
 export enum InvoiceType {
@@ -428,6 +490,7 @@ export interface SalesOrderLine {
   productName: string;
   sku: string;
   quantity: number;
+  reservedQuantity?: number;
   unitPrice: number;
   lineTotal: number;
 }
@@ -440,6 +503,8 @@ export interface SalesOrder {
   orderDate: string;
   status: SalesOrderStatus;
   description?: string | null;
+  warehouseId?: string | null;
+  warehouseName?: string | null;
   fulfilledInvoiceId?: string | null;
   fulfilledInvoiceNumber?: string | null;
   lines: SalesOrderLine[];
@@ -455,6 +520,7 @@ export interface CreateSalesOrderDto {
   customerId: string;
   orderDate?: string | null;
   description?: string | null;
+  warehouseId?: string | null;
   lines: UpsertSalesOrderLineDto[];
 }
 
@@ -462,6 +528,7 @@ export interface UpdateSalesOrderDto {
   customerId: string;
   orderDate: string;
   description?: string | null;
+  warehouseId?: string | null;
   lines: UpsertSalesOrderLineDto[];
 }
 
@@ -471,6 +538,8 @@ export interface SalesOrderAvailabilityLine {
   sku: string;
   orderedQty: number;
   currentStock: number;
+  availableQty: number;
+  reservedQty: number;
   shortageQty: number;
   canProduce: boolean;
   suggestedAction: SuggestedStockAction;
@@ -478,7 +547,106 @@ export interface SalesOrderAvailabilityLine {
 
 export interface SalesOrderAvailability {
   salesOrderId: string;
+  warehouseId?: string | null;
+  warehouseName?: string | null;
   lines: SalesOrderAvailabilityLine[];
+}
+
+export enum PurchaseOrderStatus {
+  Draft = 1,
+  Confirmed = 2,
+  Cancelled = 3,
+  PartiallyReceived = 4,
+  Received = 5
+}
+
+export interface PurchaseOrderLine {
+  id: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  receivedQuantity: number;
+  remainingQuantity: number;
+  unitPrice: number;
+  lineTotal: number;
+}
+
+export interface PurchaseOrder {
+  id: string;
+  orderNumber: string;
+  supplierId: string;
+  supplierName: string;
+  orderDate: string;
+  status: PurchaseOrderStatus;
+  description?: string | null;
+  warehouseId?: string | null;
+  warehouseName?: string | null;
+  lastReceivedInvoiceId?: string | null;
+  lastReceivedInvoiceNumber?: string | null;
+  lines: PurchaseOrderLine[];
+}
+
+export interface UpsertPurchaseOrderLineDto {
+  productId: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface CreatePurchaseOrderDto {
+  supplierId: string;
+  orderDate?: string | null;
+  description?: string | null;
+  warehouseId?: string | null;
+  lines: UpsertPurchaseOrderLineDto[];
+}
+
+export interface UpdatePurchaseOrderDto {
+  supplierId: string;
+  orderDate: string;
+  description?: string | null;
+  warehouseId?: string | null;
+  lines: UpsertPurchaseOrderLineDto[];
+}
+
+export interface ReceivePurchaseOrderLineDto {
+  productId: string;
+  quantity: number;
+}
+
+export interface ReceivePurchaseOrderDto {
+  lines?: ReceivePurchaseOrderLineDto[] | null;
+  externalDocumentNumber?: string | null;
+  description?: string | null;
+}
+
+export enum PlanningAction {
+  Purchase = 1,
+  Produce = 2
+}
+
+export interface PlanningSuggestion {
+  action: PlanningAction;
+  productId: string;
+  productName: string;
+  sku: string;
+  productType: ProductType;
+  quantity: number;
+  availableQty: number;
+  requiredQty: number;
+  warehouseId?: string | null;
+  warehouseName?: string | null;
+  salesOrderId?: string | null;
+  salesOrderNumber?: string | null;
+  parentProductId?: string | null;
+  parentProductName?: string | null;
+  depth: number;
+}
+
+export interface PlanningResult {
+  generatedAt: string;
+  salesOrderCount: number;
+  suggestions: PlanningSuggestion[];
 }
 
 export enum ProductionOrderStatus {
@@ -541,5 +709,27 @@ export interface CreateProductionOrderDto {
   quantity: number;
   salesOrderId?: string | null;
   description?: string | null;
+}
+
+export interface TenantUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: string;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CreateTenantUserDto {
+  fullName: string;
+  email: string;
+  password: string;
+  role: string;
+}
+
+export interface UpdateTenantUserDto {
+  fullName: string;
+  role: string;
+  isActive: boolean;
 }
 

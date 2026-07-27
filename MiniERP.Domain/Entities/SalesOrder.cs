@@ -16,6 +16,10 @@ public class SalesOrder : BaseEntity, IMustHaveTenant
     public SalesOrderStatus Status { get; set; } = SalesOrderStatus.Draft;
     public string? Description { get; set; }
 
+    /// <summary>Rezervasyon ve sevk deposu; onayda boşsa varsayılan depo atanır.</summary>
+    public Guid? WarehouseId { get; set; }
+    public Warehouse? Warehouse { get; set; }
+
     /// <summary>Sevk/irsaliye belgesi (fulfill sonrası).</summary>
     public Guid? FulfilledInvoiceId { get; set; }
     public Invoice? FulfilledInvoice { get; set; }

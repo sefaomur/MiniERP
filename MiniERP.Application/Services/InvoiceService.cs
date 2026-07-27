@@ -15,6 +15,10 @@ public class InvoiceService : IInvoiceService
     private readonly IProductRepository _productRepository;
     private readonly IStockMovementRepository _movementRepository;
     private readonly ILotStockService _lotStockService;
+    private readonly IDocumentNumberService _documentNumbers;
+    private readonly IAuditService _auditService;
+    private readonly IWarehouseService _warehouseService;
+    private readonly ISalesOrderRepository _salesOrderRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public InvoiceService(
@@ -22,12 +26,20 @@ public class InvoiceService : IInvoiceService
         IProductRepository productRepository,
         IStockMovementRepository movementRepository,
         ILotStockService lotStockService,
+        IDocumentNumberService documentNumbers,
+        IAuditService auditService,
+        IWarehouseService warehouseService,
+        ISalesOrderRepository salesOrderRepository,
         IUnitOfWork unitOfWork)
     {
         _invoiceRepository = invoiceRepository;
         _productRepository = productRepository;
         _movementRepository = movementRepository;
         _lotStockService = lotStockService;
+        _documentNumbers = documentNumbers;
+        _auditService = auditService;
+        _warehouseService = warehouseService;
+        _salesOrderRepository = salesOrderRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -56,6 +68,12 @@ public class InvoiceService : IInvoiceService
             throw new BusinessRuleException("İrsaliye ödendi olarak işaretlenemez.");
 
         invoice.Status = dto.Status;
+        await _auditService.LogAsync(
+            AuditActions.StatusChanged,
+            AuditEntityTypes.Invoice,
+            invoice.Id,
+            invoice.InvoiceNumber,
+            $"Belge durumu güncellendi: {dto.Status}");
         await _invoiceRepository.SaveChangesAsync();
     }
 
@@ -82,6 +100,25 @@ public class InvoiceService : IInvoiceService
             .GroupBy(l => l.InvoiceLineId)
             .ToDictionary(g => g.Key, g => g.First());
 
+        SalesOrder? linkedOrder = null;
+        if (invoice.Type == InvoiceType.Sales)
+            linkedOrder = await _salesOrderRepository.GetByFulfilledInvoiceIdAsync(invoice.Id);
+
+        Guid warehouseId;
+        if (linkedOrder?.WarehouseId is Guid orderWh)
+        {
+            if (dto?.WarehouseId is Guid requested && requested != Guid.Empty && requested != orderWh)
+                throw new BusinessRuleException(
+                    "Sipariş rezervasyonu farklı depoda. Depo onayı sipariş deposundan yapılmalıdır.");
+            warehouseId = orderWh;
+        }
+        else
+        {
+            warehouseId = await _warehouseService.ResolveWarehouseIdAsync(dto?.WarehouseId);
+        }
+
+        var consumeReservation = linkedOrder != null;
+
         await _unitOfWork.BeginTransactionAsync();
         try
         {
@@ -94,6 +131,7 @@ public class InvoiceService : IInvoiceService
                 var movement = new StockMovement
                 {
                     ProductId = product.Id,
+                    WarehouseId = warehouseId,
                     CustomerId = invoice.CustomerId,
                     Type = movementType,
                     Category = category,
@@ -132,14 +170,28 @@ public class InvoiceService : IInvoiceService
                 }
                 else
                 {
-                    await _lotStockService.ApplyIssueAsync(product, movement);
+                    await _lotStockService.ApplyIssueAsync(product, movement, null, consumeReservation);
                 }
 
                 await _movementRepository.AddAsync(movement);
                 line.StockMovementId = movement.Id;
             }
 
+            if (linkedOrder != null)
+            {
+                foreach (var orderLine in linkedOrder.Lines)
+                    orderLine.ReservedQuantity = 0;
+            }
+
             invoice.Status = InvoiceStatus.Issued;
+            await _auditService.LogAsync(
+                AuditActions.Approved,
+                AuditEntityTypes.Invoice,
+                invoice.Id,
+                invoice.InvoiceNumber,
+                consumeReservation
+                    ? "Depo onayı verildi; stok düşüldü ve sipariş rezervasyonu kapatıldı."
+                    : "Depo onayı verildi; stok hareketleri uygulandı.");
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
         }
@@ -162,8 +214,8 @@ public class InvoiceService : IInvoiceService
         if (waybill.DocumentKind != DocumentKind.Waybill)
             throw new BusinessRuleException("Yalnızca irsaliyeden fatura oluşturulabilir.");
 
-        if (waybill.Type != InvoiceType.Sales)
-            throw new BusinessRuleException("Yalnızca satış irsaliyesinden fatura oluşturulabilir.");
+        if (waybill.Type is not (InvoiceType.Sales or InvoiceType.Purchase))
+            throw new BusinessRuleException("Geçersiz irsaliye türü.");
 
         if (waybill.Status != InvoiceStatus.Issued)
             throw new BusinessRuleException("Yalnızca depo onayı tamamlanmış irsaliyeden fatura oluşturulabilir.");
@@ -172,11 +224,29 @@ public class InvoiceService : IInvoiceService
         if (existing != null)
             throw new ConflictException("Bu irsaliye için zaten fatura oluşturulmuş.");
 
+        var isPurchase = waybill.Type == InvoiceType.Purchase;
+        var numberPrefix = isPurchase ? DocumentTypes.PurchaseInvoice : DocumentTypes.SalesInvoice;
+
+        string? externalNumber = null;
+        if (isPurchase)
+        {
+            externalNumber = string.IsNullOrWhiteSpace(waybill.ExternalInvoiceNumber)
+                ? waybill.InvoiceNumber
+                : waybill.ExternalInvoiceNumber.Trim();
+
+            if (await _invoiceRepository.ExternalNumberExistsAsync(
+                    waybill.CustomerId, externalNumber, DocumentKind.Invoice))
+            {
+                externalNumber = $"{waybill.InvoiceNumber}-FAT";
+            }
+        }
+
         var invoice = new Invoice
         {
-            InvoiceNumber = InvoiceNumberGenerator.Create("SAT"),
+            InvoiceNumber = await _documentNumbers.NextAsync(numberPrefix),
+            ExternalInvoiceNumber = externalNumber,
             CustomerId = waybill.CustomerId,
-            Type = InvoiceType.Sales,
+            Type = waybill.Type,
             DocumentKind = DocumentKind.Invoice,
             Status = InvoiceStatus.Issued,
             IssueDate = DateTime.UtcNow,
@@ -208,6 +278,12 @@ public class InvoiceService : IInvoiceService
         };
 
         await _invoiceRepository.AddAsync(invoice);
+        await _auditService.LogAsync(
+            AuditActions.Created,
+            AuditEntityTypes.Invoice,
+            invoice.Id,
+            invoice.InvoiceNumber,
+            $"{(isPurchase ? "Alış" : "Satış")} irsaliyesi {waybill.InvoiceNumber} üzerinden fatura oluşturuldu.");
         await _unitOfWork.SaveChangesAsync();
 
         var refreshed = await _invoiceRepository.GetByIdAsync(invoice.Id);
@@ -239,6 +315,8 @@ public class InvoiceService : IInvoiceService
         await _unitOfWork.BeginTransactionAsync();
         try
         {
+            var linkedOrder = await _salesOrderRepository.GetByFulfilledInvoiceIdAsync(invoice.Id);
+
             foreach (var movementId in movementIds)
             {
                 var movement = await _movementRepository.GetByIdAsync(movementId);
@@ -253,7 +331,39 @@ public class InvoiceService : IInvoiceService
                 _movementRepository.Delete(movement);
             }
 
+            if (linkedOrder != null)
+            {
+                linkedOrder.FulfilledInvoiceId = null;
+                linkedOrder.Status = SalesOrderStatus.Confirmed;
+
+                // Depo onayı sonrası silindiyse rezervasyon tüketilmişti → yeniden rezerve et
+                if (movementIds.Count > 0 && linkedOrder.WarehouseId is Guid whId)
+                {
+                    var byProduct = linkedOrder.Lines
+                        .GroupBy(l => l.ProductId)
+                        .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) });
+
+                    foreach (var group in byProduct)
+                    {
+                        var product = await _productRepository.GetByIdAsync(group.ProductId)
+                            ?? throw new NotFoundException($"Ürün bulunamadı: {group.ProductId}");
+                        await _lotStockService.ReserveAsync(product, whId, group.Qty);
+                    }
+
+                    foreach (var line in linkedOrder.Lines)
+                        line.ReservedQuantity = line.Quantity;
+                }
+            }
+
             _invoiceRepository.Delete(invoice);
+            await _auditService.LogAsync(
+                AuditActions.Deleted,
+                AuditEntityTypes.Invoice,
+                invoice.Id,
+                invoice.InvoiceNumber,
+                linkedOrder != null
+                    ? "Sevk irsaliyesi silindi; sipariş onaylıya alındı."
+                    : "Belge silindi; ilişkili stok hareketleri geri alındı.");
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
         }

@@ -16,6 +16,7 @@ public class SalesOrderRepository : ISalesOrderRepository
     public async Task<IReadOnlyList<SalesOrder>> GetAllAsync() =>
         await _context.SalesOrders
             .Include(o => o.Customer)
+            .Include(o => o.Warehouse)
             .Include(o => o.FulfilledInvoice)
             .Include(o => o.Lines)
                 .ThenInclude(l => l.Product)
@@ -25,10 +26,18 @@ public class SalesOrderRepository : ISalesOrderRepository
     public async Task<SalesOrder?> GetByIdAsync(Guid id) =>
         await _context.SalesOrders
             .Include(o => o.Customer)
+            .Include(o => o.Warehouse)
             .Include(o => o.FulfilledInvoice)
             .Include(o => o.Lines)
                 .ThenInclude(l => l.Product)
             .FirstOrDefaultAsync(o => o.Id == id);
+
+    public async Task<SalesOrder?> GetByFulfilledInvoiceIdAsync(Guid invoiceId) =>
+        await _context.SalesOrders
+            .Include(o => o.Lines)
+                .ThenInclude(l => l.Product)
+            .Include(o => o.Warehouse)
+            .FirstOrDefaultAsync(o => o.FulfilledInvoiceId == invoiceId);
 
     public async Task AddAsync(SalesOrder order) =>
         await _context.SalesOrders.AddAsync(order);

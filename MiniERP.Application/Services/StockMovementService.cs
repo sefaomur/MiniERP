@@ -13,17 +13,20 @@ public class StockMovementService : IStockMovementService
     private readonly IStockMovementRepository _movementRepository;
     private readonly IProductRepository _productRepository;
     private readonly ILotStockService _lotStockService;
+    private readonly IWarehouseService _warehouseService;
     private readonly IUnitOfWork _unitOfWork;
 
     public StockMovementService(
         IStockMovementRepository movementRepository,
         IProductRepository productRepository,
         ILotStockService lotStockService,
+        IWarehouseService warehouseService,
         IUnitOfWork unitOfWork)
     {
         _movementRepository = movementRepository;
         _productRepository = productRepository;
         _lotStockService = lotStockService;
+        _warehouseService = warehouseService;
         _unitOfWork = unitOfWork;
     }
 
@@ -35,6 +38,8 @@ public class StockMovementService : IStockMovementService
             Id = m.Id,
             ProductId = m.ProductId,
             ProductName = m.Product?.Name ?? "Bilinmiyor",
+            WarehouseId = m.WarehouseId,
+            WarehouseName = m.Warehouse?.Name ?? "",
             CustomerId = m.CustomerId,
             CustomerName = m.Customer?.Name,
             Type = m.Type,
@@ -51,20 +56,18 @@ public class StockMovementService : IStockMovementService
 
     public async Task<StockMovementDto> CreateAsync(CreateStockMovementDto dto)
     {
-        // Satın alma / satış çok satırlı belge API'leri üzerinden yürütülür; bu uç yalnızca sayım/düzeltme içindir.
-        if (dto.Category is StockMovementCategory.Purchase or StockMovementCategory.Sales or StockMovementCategory.Production)
+        // Satın alma / satış / üretim / transfer belge API'leri üzerinden yürütülür.
+        if (dto.Category is StockMovementCategory.Purchase or StockMovementCategory.Sales
+            or StockMovementCategory.Production or StockMovementCategory.Transfer)
             throw new BusinessRuleException(
-                "Satın alma, satış ve üretim işlemleri için ilgili belge uçlarını kullanın.");
+                "Satın alma, satış, üretim ve transfer işlemleri için ilgili belge uçlarını kullanın.");
 
         var product = await _productRepository.GetByIdAsync(dto.ProductId);
         if (product == null)
             throw new NotFoundException("Ürün bulunamadı.");
 
         var movementType = dto.Type;
-
-        if (movementType == StockMovementType.Issue && product.CurrentStock < dto.Quantity)
-            throw new BusinessRuleException(
-                $"Yetersiz stok! (Mevcut: {product.CurrentStock}, İstenen: {dto.Quantity})");
+        var warehouseId = await _warehouseService.ResolveWarehouseIdAsync(dto.WarehouseId);
 
         if (dto.Taxes.Count > 0)
             throw new BusinessRuleException("Depo sayım/düzeltme işlemine vergi eklenemez.");
@@ -72,6 +75,7 @@ public class StockMovementService : IStockMovementService
         var movement = new StockMovement
         {
             ProductId = dto.ProductId,
+            WarehouseId = warehouseId,
             CustomerId = dto.CustomerId,
             Type = movementType,
             Category = StockMovementCategory.Adjustment,
@@ -106,6 +110,7 @@ public class StockMovementService : IStockMovementService
         {
             Id = movement.Id,
             ProductId = movement.ProductId,
+            WarehouseId = movement.WarehouseId,
             ProductName = product.Name,
             CustomerId = movement.CustomerId,
             Type = movement.Type,

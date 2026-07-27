@@ -24,9 +24,13 @@ public static class DependencyInjection
         services.AddScoped<IBomService, BomService>();
         services.AddScoped<IOperationService, OperationService>();
         services.AddScoped<ISalesOrderService, SalesOrderService>();
+        services.AddScoped<IPurchaseOrderService, PurchaseOrderService>();
         services.AddScoped<IProductionOrderService, ProductionOrderService>();
+        services.AddScoped<IPlanningService, PlanningService>();
         services.AddScoped<ILotStockService, LotStockService>();
-
+        services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IWarehouseService, WarehouseService>();
+        services.AddScoped<IStockTransferService, StockTransferService>();
 
         // Yazdığımız tüm FluentValidation kurallarını otomatik bulup sisteme ekler
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);

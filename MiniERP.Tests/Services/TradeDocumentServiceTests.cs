@@ -2,6 +2,7 @@ using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.TradeDocument;
 using MiniERP.Application.Services;
+using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
 using MiniERP.Domain.Enums;
 using Moq;
@@ -14,15 +15,25 @@ public class TradeDocumentServiceTests
     private readonly Mock<IInvoiceRepository> _invoiceRepo = new();
     private readonly Mock<ICustomerRepository> _customerRepo = new();
     private readonly Mock<ITaxDefinitionRepository> _taxDefinitionRepo = new();
+    private readonly Mock<IDocumentNumberService> _docNumbers = new();
+    private readonly Mock<IAuditService> _audit = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
-    private TradeDocumentService CreateService() =>
-        new(
+    private TradeDocumentService CreateService()
+    {
+        _docNumbers.Setup(d => d.NextAsync(It.IsAny<string>()))
+            .ReturnsAsync((string t) => $"{t}-2026-000001");
+        _audit.Setup(a => a.LogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+        return new(
             _productRepo.Object,
             _invoiceRepo.Object,
             _customerRepo.Object,
             _taxDefinitionRepo.Object,
+            _docNumbers.Object,
+            _audit.Object,
             _unitOfWork.Object);
+    }
 
     [Fact]
     public async Task CreatePurchaseDocumentAsync_CreatesPendingInvoiceWithoutStockMovements()

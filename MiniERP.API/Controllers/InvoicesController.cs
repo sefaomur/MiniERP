@@ -25,9 +25,11 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Roles = $"{RoleNames.InvoiceOps},{RoleNames.Warehouse}")]
     public async Task<IActionResult> GetAll() => Ok(await _service.GetAllAsync());
 
     [HttpGet("{id}")]
+    [Authorize(Roles = $"{RoleNames.InvoiceOps},{RoleNames.Warehouse}")]
     public async Task<IActionResult> GetById(Guid id)
     {
         var result = await _service.GetByIdAsync(id);
@@ -35,6 +37,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPut("{id}/status")]
+    [Authorize(Roles = RoleNames.InvoiceOps)]
     public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateInvoiceStatusDto dto)
     {
         await _statusValidator.ValidateAndThrowAsync(dto);
@@ -42,8 +45,8 @@ public class InvoicesController : ControllerBase
         return NoContent();
     }
 
-    [Authorize(Roles = $"{RoleNames.Warehouse},{RoleNames.Admin}")]
     [HttpPost("{id}/warehouse-approve")]
+    [Authorize(Roles = RoleNames.WarehouseOps)]
     public async Task<IActionResult> ApproveWarehouse(Guid id, [FromBody] ApproveWarehouseDto? dto = null)
     {
         var result = await _service.ApproveWarehouseAsync(id, dto);
@@ -51,6 +54,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPost("{waybillId}/create-from-waybill")]
+    [Authorize(Roles = RoleNames.InvoiceOps)]
     public async Task<IActionResult> CreateFromWaybill(Guid waybillId)
     {
         var result = await _service.CreateInvoiceFromWaybillAsync(waybillId);
@@ -58,6 +62,7 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpDelete("{id}")]
+    [Authorize(Roles = RoleNames.Admin)]
     public async Task<IActionResult> Delete(Guid id)
     {
         await _service.DeleteAsync(id);

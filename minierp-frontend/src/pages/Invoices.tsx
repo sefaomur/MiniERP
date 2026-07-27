@@ -35,8 +35,9 @@ export const Invoices = () => {
     }
   };
 
-  const handleCreateFromWaybill = (waybillId: string, number: string) => {
-    if (!window.confirm(`${number} irsaliyesinden satış faturası oluşturulsun mu? Stok tekrar hareket etmez.`)) {
+  const handleCreateFromWaybill = (waybillId: string, number: string, type: InvoiceType) => {
+    const kind = type === InvoiceType.Purchase ? 'alış' : 'satış';
+    if (!window.confirm(`${number} irsaliyesinden ${kind} faturası oluşturulsun mu? Stok tekrar hareket etmez.`)) {
       return;
     }
     createFromWaybillMutation.mutate(waybillId, {
@@ -52,8 +53,8 @@ export const Invoices = () => {
       <div>
         <h1 className="text-3xl font-bold text-slate-800">Faturalandırma</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Belgeler Satın Alma / Satış ekranlarından oluşur. Kesilmiş satış irsaliyesinden fatura
-          oluşturabilir, durum güncelleyebilir veya silebilirsiniz.
+          Belgeler Satın Alma / Satış ekranlarından oluşur. Kesilmiş satış veya alış irsaliyesinden
+          fatura oluşturabilir, durum güncelleyebilir veya silebilirsiniz.
         </p>
       </div>
 
@@ -82,7 +83,7 @@ export const Invoices = () => {
               invoices?.map(inv => {
                 const st = statusLabels[inv.status];
                 const canBillFromWaybill =
-                  inv.type === InvoiceType.Sales &&
+                  (inv.type === InvoiceType.Sales || inv.type === InvoiceType.Purchase) &&
                   inv.documentKind === DocumentKind.Waybill &&
                   inv.status === InvoiceStatus.Issued &&
                   !billedWaybillIds.has(inv.id);
@@ -146,7 +147,7 @@ export const Invoices = () => {
                       <div className="flex justify-end gap-2">
                         {canBillFromWaybill && (
                           <button
-                            onClick={() => handleCreateFromWaybill(inv.id, inv.invoiceNumber)}
+                            onClick={() => handleCreateFromWaybill(inv.id, inv.invoiceNumber, inv.type)}
                             disabled={createFromWaybillMutation.isPending}
                             title="İrsaliyeden fatura oluştur"
                             className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition disabled:opacity-50"
