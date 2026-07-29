@@ -64,5 +64,8 @@ public class InvoiceRepository : IInvoiceRepository
             i.CustomerId == customerId &&
             i.ExternalInvoiceNumber == externalInvoiceNumber &&
             i.DocumentKind == documentKind);
+    public async Task<bool> AnyForCustomerAsync(Guid customerId) =>
+        await _context.Invoices.AnyAsync(i => i.CustomerId == customerId);
+
     public async Task<bool> SaveChangesAsync() => await _context.SaveChangesAsync() > 0;
 }

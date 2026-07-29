@@ -31,11 +31,18 @@ public class Invoice : BaseEntity, IMustHaveTenant
     /// <summary>Tahsilat/ödeme mahsuplarının toplamı; Paid durumu buna göre yönetilir.</summary>
     public decimal PaidAmount { get; set; }
 
+    /// <summary>Optimistic concurrency token — eşzamanlı mahsuplar kalanı aşamaz.</summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
     public decimal RemainingAmount => Math.Max(0, GrandTotal - PaidAmount);
 
     /// <summary>İrsaliyeden üretilen faturada kaynak irsaliye.</summary>
     public Guid? SourceWaybillId { get; set; }
     public Invoice? SourceWaybill { get; set; }
+
+    /// <summary>PO mal kabulünden üretilen belgede kaynak satın alma siparişi.</summary>
+    public Guid? SourcePurchaseOrderId { get; set; }
+    public PurchaseOrder? SourcePurchaseOrder { get; set; }
 
     public ICollection<InvoiceLine> Lines { get; set; } = new List<InvoiceLine>();
 }

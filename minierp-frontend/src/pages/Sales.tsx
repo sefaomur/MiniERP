@@ -1,34 +1,34 @@
 import { useState } from 'react';
 import { useInvoices } from '../hooks/useInvoices';
 import { useCreateSalesDocument } from '../hooks/useSalesDocuments';
-import { getErrorMessage } from '../services/api';
+import { useToast } from '../components/feedback';
 import { InvoiceType, type CreateSalesDocumentDto } from '../types';
 import { DocumentHistory } from '../components/DocumentHistory';
 import { TradeDocumentForm } from '../components/TradeDocumentForm';
+import { PageHeader } from '../components/PageHeader';
 
 export const Sales = () => {
-  const { data: invoices = [], isLoading } = useInvoices();
+  const toast = useToast();
+  const { data: invoices = [], isLoading, isError } = useInvoices();
   const createMutation = useCreateSalesDocument();
   const [resetToken, setResetToken] = useState(0);
 
   const handleSubmit = (data: CreateSalesDocumentDto) => {
     createMutation.mutate(data, {
       onSuccess: () => {
-        alert('Satış belgesi başarıyla kaydedildi!');
+        toast.success('Satış belgesi başarıyla kaydedildi!');
         setResetToken(t => t + 1);
       },
-      onError: err => alert(getErrorMessage(err, 'Belge kaydedilirken hata oluştu! Stok yetersiz olabilir.')),
+      onError: err => toast.apiError(err, 'Belge kaydedilirken hata oluştu! Stok yetersiz olabilir.'),
     });
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Yükleniyor...</div>;
-
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold text-slate-800 mb-2">Satış</h1>
-        <p className="text-slate-500">Müşteriye birden fazla ürün satıp tek fatura ile kaydedin.</p>
-      </div>
+      <PageHeader
+        title="Satış Belgeleri"
+        description="Müşteriye birden fazla ürün satıp tek fatura ile kaydedin."
+      />
 
       <TradeDocumentForm
         mode="sales"
@@ -41,6 +41,8 @@ export const Sales = () => {
         invoices={invoices}
         type={InvoiceType.Sales}
         title="Tüm Satış Faturaları ve İrsaliyeler"
+        isLoading={isLoading}
+        isError={isError}
       />
     </div>
   );

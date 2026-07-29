@@ -56,7 +56,12 @@ public class LotStockService : ILotStockService
             };
             await _lotRepository.AddAsync(lot);
         }
-        else if (expiryDate.HasValue && lot.ExpiryDate != expiryDate)
+        else if (expiryDate.HasValue && lot.ExpiryDate.HasValue && lot.ExpiryDate.Value.Date != expiryDate.Value.Date)
+        {
+            throw new BusinessRuleException(
+                $"Lot '{normalized}' için kayıtlı SKT ({lot.ExpiryDate:dd.MM.yyyy}) ile girilen SKT uyuşmuyor.");
+        }
+        else if (expiryDate.HasValue && !lot.ExpiryDate.HasValue)
         {
             lot.ExpiryDate = expiryDate;
         }

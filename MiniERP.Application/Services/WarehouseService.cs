@@ -105,15 +105,13 @@ public class WarehouseService : IWarehouseService
         if (!dto.IsActive && warehouse.IsDefault)
             throw new BusinessRuleException("Varsayılan depo pasifleştirilemez. Önce başka depoyu varsayılan yapın.");
 
+        // Varsayılan bayrağı doğrudan kaldırılırsa tenant varsayılansız kalır ve
+        // depo seçilmeyen her işlem hata verir; devri başka depoyu varsayılan yaparak yapın.
+        if (!dto.IsDefault && warehouse.IsDefault)
+            throw new BusinessRuleException("Varsayılan depo işareti kaldırılamaz. Önce başka bir depoyu varsayılan yapın.");
+
         if (dto.IsDefault)
             await ClearDefaultFlagsAsync();
-
-        if (!dto.IsDefault && warehouse.IsDefault)
-        {
-            var active = await _warehouseRepository.CountActiveAsync();
-            if (active <= 1)
-                throw new BusinessRuleException("En az bir varsayılan depo olmalıdır.");
-        }
 
         warehouse.Code = code;
         warehouse.Name = dto.Name.Trim();

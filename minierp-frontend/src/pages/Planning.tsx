@@ -2,13 +2,17 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Factory, RefreshCw, ShoppingCart } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
+import { useToast, useConfirm } from '../components/feedback';
 import { useCustomers } from '../hooks/useCustomers';
 import {
   usePlanningSuggestions,
   useCreateProductionFromPlan,
   useCreatePurchaseFromPlan,
 } from '../hooks/usePlanning';
-import { getErrorMessage } from '../services/api';
 import { PlanningAction, type PlanningSuggestion } from '../types';
 
 const productTypeLabel = (t: number) => {
@@ -22,6 +26,8 @@ const productTypeLabel = (t: number) => {
 };
 
 export const Planning = () => {
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data, isLoading, isError, refetch, isFetching } = usePlanningSuggestions();
   const createProd = useCreateProductionFromPlan();
   const createPo = useCreatePurchaseFromPlan();
@@ -36,7 +42,10 @@ export const Planning = () => {
     [customers]
   );
 
-  const suggestions = data?.suggestions ?? [];
+  const suggestions = useMemo(
+    () => (data?.suggestions ?? []).map((s, idx) => ({ ...s, _key: `${s.action}-${s.productId}-${s.depth}-${idx}` })),
+    [data]
+  );
 
   const openPurchase = (s: PlanningSuggestion) => {
     setPurchaseTarget(s);
@@ -44,8 +53,14 @@ export const Planning = () => {
     setUnitPrice(0);
   };
 
-  const handleProduce = (s: PlanningSuggestion) => {
-    if (!window.confirm(`${s.productName} için ${s.quantity} adet üretim emri (taslak) oluşturulsun mu?`)) return;
+  const handleProduce = async (s: PlanningSuggestion) => {
+    const ok = await confirm({
+      title: 'Üretim emri aç',
+      message: `${s.productName} için ${s.quantity} adet üretim emri (taslak) oluşturulsun mu?`,
+      confirmLabel: 'Oluştur',
+      tone: 'primary',
+    });
+    if (!ok) return;
     createProd.mutate(
       {
         productId: s.productId,
@@ -54,8 +69,8 @@ export const Planning = () => {
         description: s.salesOrderNumber ? `Plan: ${s.salesOrderNumber}` : 'MRP önerisi',
       },
       {
-        onSuccess: () => alert('Üretim emri oluşturuldu (taslak).'),
-        onError: err => alert(getErrorMessage(err)),
+        onSuccess: () => toast.success('Üretim emri oluşturuldu (taslak).'),
+        onError: err => toast.apiError(err),
       }
     );
   };
@@ -63,7 +78,7 @@ export const Planning = () => {
   const handlePurchaseSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!purchaseTarget || !supplierId) {
-      alert('Tedarikçi seçin.');
+      toast.error('Tedarikçi seçin.');
       return;
     }
     createPo.mutate(
@@ -84,128 +99,146 @@ export const Planning = () => {
       {
         onSuccess: () => {
           setPurchaseTarget(null);
-          alert('Satın alma siparişi oluşturuldu (taslak).');
+          toast.success('Satın alma siparişi oluşturuldu (taslak).');
         },
-        onError: err => alert(getErrorMessage(err)),
+        onError: err => toast.apiError(err),
       }
     );
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Planlama yükleniyor...</div>;
-  if (isError) return <div className="text-xl text-red-500">Planlama yüklenirken hata oluştu.</div>;
-
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-start gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800">Planlama (MRP)</h1>
-          <p className="text-sm text-slate-500 mt-1">
+      <PageHeader
+        title="Planlama (MRP)"
+        description={
+          <>
             Taslak ve onaylı satış siparişlerindeki ATP eksikleri; reçete patlatılarak üretim / satın alma önerilir.
             Zaman fazı ve tedarik süresi yoktur.
-          </p>
-          <p className="text-xs text-slate-400 mt-1">
-            {data?.salesOrderCount ?? 0} sipariş tarandı ·{' '}
-            {data?.generatedAt ? new Date(data.generatedAt).toLocaleString('tr-TR') : ''}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => refetch()}
-          disabled={isFetching}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          <RefreshCw size={16} className={isFetching ? 'animate-spin' : ''} />
-          Yenile
-        </button>
-      </div>
+            <span className="mt-1 block text-xs text-slate-400">
+              {data?.salesOrderCount ?? 0} sipariş tarandı ·{' '}
+              {data?.generatedAt ? new Date(data.generatedAt).toLocaleString('tr-TR') : ''}
+            </span>
+          </>
+        }
+        actions={
+          <button type="button" onClick={() => refetch()} disabled={isFetching} className="btn-secondary">
+            <RefreshCw size={16} className={isFetching ? 'animate-spin' : ''} />
+            Yenile
+          </button>
+        }
+      />
 
-      <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-left text-sm text-slate-600">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-            <tr>
-              <th className="p-4 font-semibold">Öneri</th>
-              <th className="p-4 font-semibold">Ürün</th>
-              <th className="p-4 font-semibold">Tür</th>
-              <th className="p-4 font-semibold text-right">ATP</th>
-              <th className="p-4 font-semibold text-right">İhtiyaç</th>
-              <th className="p-4 font-semibold text-right">Öneri miktar</th>
-              <th className="p-4 font-semibold">Kaynak</th>
-              <th className="p-4 font-semibold text-right">İşlem</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {suggestions.length === 0 ? (
-              <tr>
-                <td colSpan={8} className="p-8 text-center text-slate-500">
-                  Eksik yok. Taslak/onaylı siparişlerde ATP yetersizliği bulunamadı.
-                </td>
-              </tr>
-            ) : (
-              suggestions.map((s, idx) => (
-                <tr key={`${s.action}-${s.productId}-${s.depth}-${idx}`} className="hover:bg-slate-50">
-                  <td className="p-4">
-                    <span
-                      className={`px-2 py-1 rounded text-xs font-semibold ${
-                        s.action === PlanningAction.Produce
-                          ? 'bg-violet-50 text-violet-700'
-                          : 'bg-amber-50 text-amber-800'
-                      }`}
-                    >
-                      {s.action === PlanningAction.Produce ? 'Üret' : 'Satın al'}
-                    </span>
-                    {s.depth > 0 && (
-                      <span className="ml-2 text-xs text-slate-400">BOM seviye {s.depth}</span>
-                    )}
-                  </td>
-                  <td className="p-4">
-                    <div className="font-medium text-slate-900" style={{ paddingLeft: s.depth * 12 }}>
-                      {s.productName}
-                    </div>
-                    <div className="text-xs text-slate-400">{s.sku}</div>
-                    {s.parentProductName && (
-                      <div className="text-xs text-slate-400">← {s.parentProductName}</div>
-                    )}
-                  </td>
-                  <td className="p-4">{productTypeLabel(s.productType)}</td>
-                  <td className="p-4 text-right">{s.availableQty}</td>
-                  <td className="p-4 text-right">{s.requiredQty}</td>
-                  <td className="p-4 text-right font-semibold text-slate-900">{s.quantity}</td>
-                  <td className="p-4 text-xs">
-                    {s.salesOrderNumber && (
-                      <div>
-                        <Link to="/orders" className="text-blue-600 hover:underline">
-                          {s.salesOrderNumber}
-                        </Link>
-                      </div>
-                    )}
-                    {s.warehouseName && <div className="text-slate-400">{s.warehouseName}</div>}
-                  </td>
-                  <td className="p-4 text-right space-x-2">
-                    {s.action === PlanningAction.Produce ? (
-                      <button
-                        type="button"
-                        disabled={createProd.isPending}
-                        onClick={() => handleProduce(s)}
-                        className="inline-flex items-center gap-1 text-violet-700 hover:underline text-sm disabled:opacity-50"
-                      >
-                        <Factory size={14} /> Emir aç
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => openPurchase(s)}
-                        className="inline-flex items-center gap-1 text-amber-800 hover:underline text-sm"
-                      >
-                        <ShoppingCart size={14} /> PO aç
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        isLoading={isLoading}
+        isError={isError}
+        errorText="Planlama yüklenirken hata oluştu."
+        emptyText="Eksik yok. Taslak/onaylı siparişlerde ATP yetersizliği bulunamadı."
+        searchPlaceholder="Ürün ara…"
+        rows={suggestions}
+        rowKey={s => s._key}
+        columns={[
+          {
+            id: 'action',
+            header: 'Öneri',
+            cell: s => (
+              <>
+                <StatusBadge tone={s.action === PlanningAction.Produce ? 'violet' : 'amber'}>
+                  {s.action === PlanningAction.Produce ? 'Üret' : 'Satın al'}
+                </StatusBadge>
+                {s.depth > 0 && (
+                  <span className="ml-2 text-xs text-slate-400">BOM seviye {s.depth}</span>
+                )}
+              </>
+            ),
+          },
+          {
+            id: 'product',
+            header: 'Ürün',
+            searchValue: s => s.productName,
+            cell: s => (
+              <>
+                <div className="font-medium text-slate-900" style={{ paddingLeft: s.depth * 12 }}>
+                  {s.productName}
+                </div>
+                <div className="text-xs text-slate-400">{s.sku}</div>
+                {s.parentProductName && (
+                  <div className="text-xs text-slate-400">← {s.parentProductName}</div>
+                )}
+              </>
+            ),
+          },
+          {
+            id: 'type',
+            header: 'Tür',
+            cell: s => productTypeLabel(s.productType),
+          },
+          {
+            id: 'available',
+            header: 'ATP',
+            className: 'text-right',
+            cell: s => s.availableQty,
+          },
+          {
+            id: 'required',
+            header: 'İhtiyaç',
+            className: 'text-right',
+            cell: s => s.requiredQty,
+          },
+          {
+            id: 'quantity',
+            header: 'Öneri miktar',
+            className: 'text-right',
+            cell: s => <span className="font-semibold text-slate-900">{s.quantity}</span>,
+          },
+          {
+            id: 'source',
+            header: 'Kaynak',
+            cell: s => (
+              <span className="text-xs">
+                {s.salesOrderNumber && (
+                  <div>
+                    <Link to="/orders" className="text-blue-600 hover:underline">
+                      {s.salesOrderNumber}
+                    </Link>
+                  </div>
+                )}
+                {s.warehouseName && <div className="text-slate-400">{s.warehouseName}</div>}
+              </span>
+            ),
+          },
+          {
+            id: 'actions',
+            header: 'İşlem',
+            className: 'text-right',
+            cell: s => (
+              <div className="flex justify-end">
+                {s.action === PlanningAction.Produce ? (
+                  <button
+                    type="button"
+                    disabled={createProd.isPending}
+                    onClick={() => handleProduce(s)}
+                    className="rounded-lg p-1.5 text-violet-600 hover:bg-violet-50 disabled:opacity-50"
+                    aria-label="Emir aç"
+                    title="Emir aç"
+                  >
+                    <Factory size={16} />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openPurchase(s)}
+                    className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
+                    aria-label="PO aç"
+                    title="PO aç"
+                  >
+                    <ShoppingCart size={16} />
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
 
       <Modal
         isOpen={!!purchaseTarget}
@@ -219,10 +252,10 @@ export const Planning = () => {
               Miktar: <strong>{purchaseTarget.quantity}</strong> · Taslak PO oluşturulur.
             </p>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Tedarikçi</label>
+              <label className="field-label">Tedarikçi</label>
               <select
                 required
-                className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                className="field-input"
                 value={supplierId}
                 onChange={e => setSupplierId(e.target.value)}
               >
@@ -233,23 +266,21 @@ export const Planning = () => {
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Birim fiyat</label>
+              <label className="field-label">Birim fiyat</label>
               <input
                 type="number"
                 min={0}
                 step="0.01"
-                className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                className="field-input"
                 value={unitPrice}
                 onChange={e => setUnitPrice(Number(e.target.value))}
               />
             </div>
-            <button
-              type="submit"
-              disabled={createPo.isPending}
-              className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
-            >
-              Taslak PO oluştur
-            </button>
+            <ModalFormFooter
+              onCancel={() => setPurchaseTarget(null)}
+              submitLabel="Taslak PO oluştur"
+              isSubmitting={createPo.isPending}
+            />
           </form>
         )}
       </Modal>

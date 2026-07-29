@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Modal } from './Modal';
+import { ModalFormFooter } from './ModalFormFooter';
 import { useProducts } from '../hooks/useProducts';
 import { useCreateStockMovement } from '../hooks/useStockMovements';
 import { useWarehouses } from '../hooks/useWarehouses';
-import { getErrorMessage } from '../services/api';
+import { useToast } from './feedback';
 import { StockMovementCategory, StockMovementType } from '../types';
 import { ProductInfoCard } from './ProductInfoCard';
 
@@ -14,6 +15,7 @@ interface MovementFormModalProps {
 }
 
 export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalProps) => {
+  const toast = useToast();
   const { data: products } = useProducts();
   const { data: warehouses } = useWarehouses();
   const createMutation = useCreateStockMovement();
@@ -64,10 +66,10 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!finalProductId) return alert('Lütfen işlem yapılacak ürünü/varyantı seçiniz!');
+    if (!finalProductId) return toast.error('Lütfen işlem yapılacak ürünü/varyantı seçiniz!');
 
     if (trackLots && isEntry && !formData.lotNumber.trim()) {
-      return alert('Parti takibi açık ürünlerde giriş için parti numarası zorunludur.');
+      return toast.error('Parti takibi açık ürünlerde giriş için parti numarası zorunludur.');
     }
 
     createMutation.mutate(
@@ -87,7 +89,7 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
       },
       {
         onSuccess: () => handleClose(),
-        onError: err => alert(getErrorMessage(err, 'İşlem sırasında bir hata oluştu! Stok yetersiz olabilir.')),
+        onError: err => toast.apiError(err, 'İşlem sırasında bir hata oluştu! Stok yetersiz olabilir.'),
       }
     );
   };
@@ -96,9 +98,9 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
     <Modal isOpen={isOpen} onClose={handleClose} title={title}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Düzeltme Yönü</label>
+          <label className="field-label">Düzeltme Yönü</label>
           <select
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+            className="field-input"
             value={formData.type}
             onChange={e => setFormData({ ...formData, type: parseInt(e.target.value) })}
           >
@@ -108,9 +110,9 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Depo</label>
+          <label className="field-label">Depo</label>
           <select
-            className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+            className="field-input"
             value={formData.warehouseId}
             onChange={e => setFormData({ ...formData, warehouseId: e.target.value })}
           >
@@ -125,10 +127,10 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
 
         <div className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Ürün</label>
+            <label className="field-label">Ürün</label>
             <select
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={formData.mainProductId}
               onChange={e => setFormData({ ...formData, mainProductId: e.target.value, productId: '' })}
             >
@@ -149,7 +151,7 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
               </label>
               <select
                 required
-                className="w-full border border-blue-300 rounded-lg px-3 py-2 bg-white text-sm"
+                className="field-input border-blue-300 text-sm"
                 value={formData.productId}
                 onChange={e => setFormData({ ...formData, productId: e.target.value })}
               >
@@ -175,24 +177,24 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
         {trackLots && (
           <div className="grid grid-cols-2 gap-4 p-3 rounded-lg border border-amber-200 bg-amber-50/50">
             <div className={isEntry ? '' : 'col-span-2'}>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
+              <label className="field-label">
                 Parti No {isEntry ? '(zorunlu)' : '(boş = FEFO)'}
               </label>
               <input
                 type="text"
                 required={isEntry}
                 placeholder={isEntry ? 'Örn: LOT-2026-01' : 'Boş bırakırsanız en yakın SKT önce düşer'}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                className="field-input"
                 value={formData.lotNumber}
                 onChange={e => setFormData({ ...formData, lotNumber: e.target.value })}
               />
             </div>
             {isEntry && (
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">SKT (opsiyonel)</label>
+                <label className="field-label">SKT (opsiyonel)</label>
                 <input
                   type="date"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  className="field-input"
                   value={formData.expiryDate}
                   onChange={e => setFormData({ ...formData, expiryDate: e.target.value })}
                 />
@@ -203,24 +205,24 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Miktar (Adet)</label>
+            <label className="field-label">Miktar (Adet)</label>
             <input
               type="number"
               min="1"
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={formData.quantity}
               onChange={e => setFormData({ ...formData, quantity: parseInt(e.target.value) })}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Birim Fiyat (₺)</label>
+            <label className="field-label">Birim Fiyat (₺)</label>
             <input
               type="number"
               step="0.01"
               min="0"
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={formData.unitPrice}
               onChange={e => setFormData({ ...formData, unitPrice: parseFloat(e.target.value) })}
             />
@@ -228,32 +230,21 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Açıklama</label>
+          <label className="field-label">Açıklama</label>
           <input
             type="text"
             placeholder="Örn: Sayım farkı"
-            className="w-full border border-slate-300 rounded-lg px-3 py-2"
+            className="field-input"
             value={formData.description}
             onChange={e => setFormData({ ...formData, description: e.target.value })}
           />
         </div>
 
-        <div className="pt-4 flex justify-end space-x-3 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition"
-          >
-            İptal
-          </button>
-          <button
-            type="submit"
-            disabled={createMutation.isPending}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition disabled:opacity-50"
-          >
-            {createMutation.isPending ? 'İşleniyor...' : 'Kaydet'}
-          </button>
-        </div>
+        <ModalFormFooter
+          onCancel={handleClose}
+          submitLabel="Kaydet"
+          isSubmitting={createMutation.isPending}
+        />
       </form>
     </Modal>
   );

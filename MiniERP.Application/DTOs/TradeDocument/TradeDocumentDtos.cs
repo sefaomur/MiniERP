@@ -20,6 +20,8 @@ public class CreatePurchaseDocumentDto
     public DateTime? IssueDate { get; set; }
     public string? Description { get; set; }
     public List<CreateTradeDocumentLineDto> Lines { get; set; } = new();
+    /// <summary>PO mal kabulünden üretilen irsaliyede kaynak sipariş.</summary>
+    public Guid? SourcePurchaseOrderId { get; set; }
 }
 
 public class CreateSalesDocumentDto

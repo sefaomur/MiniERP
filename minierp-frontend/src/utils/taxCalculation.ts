@@ -7,6 +7,12 @@ export interface TaxBreakdownItem {
   amount: number;
 }
 
+/** Backend TaxCalculationHelper ile aynı: 2 hane, midpoint AwayFromZero. */
+const roundMoney = (value: number) => {
+  const sign = value < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(value) + Number.EPSILON) * 100)) / 100;
+};
+
 export const calculateTaxBreakdown = (
   netTotal: number,
   selected: SelectedTax[],
@@ -15,14 +21,14 @@ export const calculateTaxBreakdown = (
   selected.flatMap(item => {
     const definition = definitions.find(t => t.id === item.taxDefinitionId);
     if (!definition) return [];
-    const amount = definition.calculationType === TaxCalculationType.Percentage
+    const raw = definition.calculationType === TaxCalculationType.Percentage
       ? netTotal * item.value / 100
       : item.value;
     return [{
       taxDefinitionId: item.taxDefinitionId,
       name: definition.name,
       code: definition.code,
-      amount,
+      amount: roundMoney(raw),
     }];
   });
 

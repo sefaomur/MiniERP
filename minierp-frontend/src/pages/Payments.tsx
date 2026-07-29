@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FileText, Plus, Trash2, Wallet } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
+import { LoadingBlock } from '../components/LoadingBlock';
+import { useToast, useConfirm } from '../components/feedback';
+import { can } from '../auth/permissions';
 import { useCustomers } from '../hooks/useCustomers';
 import {
   useCreatePayment,
@@ -10,7 +17,6 @@ import {
   useOpenInvoices,
   usePayments,
 } from '../hooks/usePayments';
-import { getErrorMessage } from '../services/api';
 import {
   PaymentDirection,
   PaymentMethod,
@@ -30,17 +36,26 @@ const methodLabels: Record<PaymentMethod, string> = {
 };
 
 export const Payments = () => {
+  const toast = useToast();
+  const confirm = useConfirm();
+  const canManagePayments = can('paymentOps');
   const [tab, setTab] = useState<'records' | 'balances'>('records');
   const [isFormOpen, setFormOpen] = useState(false);
   const [statementCustomerId, setStatementCustomerId] = useState<string | null>(null);
 
-  const { data: payments, isLoading } = usePayments();
-  const { data: balances } = useCustomerBalances();
+  const { data: payments, isLoading, isError } = usePayments();
+  const { data: balances, isLoading: balancesLoading, isError: balancesError } = useCustomerBalances();
   const deletePayment = useDeletePayment();
 
-  const handleDelete = (payment: Payment) => {
-    if (!window.confirm(`${payment.paymentNumber} silinsin mi? Mahsuplar geri alınır.`)) return;
-    deletePayment.mutate(payment.id, { onError: err => alert(getErrorMessage(err)) });
+  const handleDelete = async (payment: Payment) => {
+    const ok = await confirm({
+      title: 'Kaydı sil',
+      message: `${payment.paymentNumber} silinsin mi? Mahsuplar geri alınır.`,
+      confirmLabel: 'Sil',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    deletePayment.mutate(payment.id, { onError: err => toast.apiError(err) });
   };
 
   const receivable = (balances ?? []).filter(b => b.customerType === 1);
@@ -48,22 +63,22 @@ export const Payments = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-start gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800">Tahsilat / Ödeme</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Kayıt, açık faturalara mahsup edilir; fatura tamamen kapandığında durumu otomatik "Ödendi" olur.
+      <PageHeader
+        title="Tahsilat / Ödeme"
+        description={
+          <>
+            Kayıt, açık faturalara mahsup edilir; fatura tamamen kapandığında durumu otomatik “Ödendi” olur.
             Mahsup edilmeyen kısım cari avansı olarak kalır.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setFormOpen(true)}
-          className="inline-flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
-        >
-          <Plus size={18} /> Yeni kayıt
-        </button>
-      </div>
+          </>
+        }
+        actions={
+          canManagePayments ? (
+            <button type="button" onClick={() => setFormOpen(true)} className="btn-primary">
+              <Plus size={18} /> Yeni kayıt
+            </button>
+          ) : undefined
+        }
+      />
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <SummaryCard
@@ -103,142 +118,192 @@ export const Payments = () => {
       </div>
 
       {tab === 'records' ? (
-        <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-              <tr>
-                <th className="p-4 font-semibold">Belge</th>
-                <th className="p-4 font-semibold">Cari</th>
-                <th className="p-4 font-semibold">Yöntem</th>
-                <th className="p-4 font-semibold">Tarih</th>
-                <th className="p-4 font-semibold text-right">Tutar</th>
-                <th className="p-4 font-semibold text-right">Mahsup</th>
-                <th className="p-4 font-semibold">Faturalar</th>
-                <th className="p-4 font-semibold text-right">İşlem</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isLoading ? (
-                <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-500">Yükleniyor...</td>
-                </tr>
-              ) : (payments ?? []).length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-500">Henüz kayıt yok.</td>
-                </tr>
-              ) : (
-                (payments ?? []).map(p => (
-                  <tr key={p.id} className="hover:bg-slate-50">
-                    <td className="p-4">
-                      <div className="font-medium text-slate-900">{p.paymentNumber}</div>
-                      <span
-                        className={`inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold ${
-                          p.direction === PaymentDirection.Incoming
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-rose-50 text-rose-700'
-                        }`}
-                      >
-                        {p.direction === PaymentDirection.Incoming ? 'Tahsilat' : 'Ödeme'}
-                      </span>
-                    </td>
-                    <td className="p-4">{p.customerName}</td>
-                    <td className="p-4">
-                      {methodLabels[p.method]}
-                      {p.referenceNumber && (
-                        <div className="text-xs text-slate-400">{p.referenceNumber}</div>
-                      )}
-                    </td>
-                    <td className="p-4">{new Date(p.paymentDate).toLocaleDateString('tr-TR')}</td>
-                    <td className="p-4 text-right font-semibold text-slate-900">{money(p.amount)}</td>
-                    <td className="p-4 text-right">
-                      {money(p.allocatedAmount)}
-                      {p.unallocatedAmount > 0 && (
-                        <div className="text-xs text-amber-700">avans {money(p.unallocatedAmount)}</div>
-                      )}
-                    </td>
-                    <td className="p-4 text-xs">
-                      {p.allocations.length === 0
-                        ? <span className="text-slate-400">-</span>
-                        : p.allocations.map(a => (
-                            <div key={a.id || a.invoiceId}>
-                              {a.invoiceNumber} · {money(a.amount)}
-                            </div>
-                          ))}
-                    </td>
-                    <td className="p-4 text-right space-x-3">
-                      <button
-                        type="button"
-                        onClick={() => setStatementCustomerId(p.customerId)}
-                        className="text-blue-600 hover:underline"
-                      >
-                        Ekstre
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(p)}
-                        disabled={deletePayment.isPending}
-                        className="text-red-600 hover:underline disabled:opacity-50"
-                      >
-                        <Trash2 size={14} className="inline" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-              <tr>
-                <th className="p-4 font-semibold">Cari</th>
-                <th className="p-4 font-semibold">Tür</th>
-                <th className="p-4 font-semibold text-right">Faturalanan</th>
-                <th className="p-4 font-semibold text-right">Tahsil/Ödenen</th>
-                <th className="p-4 font-semibold text-right">Bakiye</th>
-                <th className="p-4 font-semibold text-right">Açık fatura</th>
-                <th className="p-4 font-semibold text-right">İşlem</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(balances ?? []).length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-500">Bakiye kaydı yok.</td>
-                </tr>
-              ) : (
-                (balances ?? []).map(b => (
-                  <tr key={b.customerId} className="hover:bg-slate-50">
-                    <td className="p-4 font-medium text-slate-900">{b.customerName}</td>
-                    <td className="p-4">{b.customerType === 1 ? 'Müşteri' : 'Tedarikçi'}</td>
-                    <td className="p-4 text-right">{money(b.totalInvoiced)}</td>
-                    <td className="p-4 text-right">{money(b.totalPaid)}</td>
-                    <td
-                      className={`p-4 text-right font-semibold ${
-                        b.balance > 0
-                          ? b.customerType === 1 ? 'text-emerald-700' : 'text-rose-700'
-                          : 'text-slate-500'
-                      }`}
+        <DataTable
+          isLoading={isLoading}
+          isError={isError}
+          errorText="Kayıtlar yüklenirken hata oluştu."
+          emptyText="Henüz kayıt yok."
+          searchPlaceholder="Belge no veya cari ara…"
+          rows={payments ?? []}
+          rowKey={p => p.id}
+          columns={[
+            {
+              id: 'document',
+              header: 'Belge',
+              searchValue: p => p.paymentNumber,
+              cell: p => (
+                <>
+                  <div className="font-medium text-slate-900">{p.paymentNumber}</div>
+                  <StatusBadge tone={p.direction === PaymentDirection.Incoming ? 'emerald' : 'rose'}>
+                    {p.direction === PaymentDirection.Incoming ? 'Tahsilat' : 'Ödeme'}
+                  </StatusBadge>
+                </>
+              ),
+            },
+            {
+              id: 'customer',
+              header: 'Cari',
+              searchValue: p => p.customerName,
+              cell: p => p.customerName,
+            },
+            {
+              id: 'method',
+              header: 'Yöntem',
+              cell: p => (
+                <>
+                  {methodLabels[p.method]}
+                  {p.referenceNumber && (
+                    <div className="text-xs text-slate-400">{p.referenceNumber}</div>
+                  )}
+                </>
+              ),
+            },
+            {
+              id: 'date',
+              header: 'Tarih',
+              cell: p => new Date(p.paymentDate).toLocaleDateString('tr-TR'),
+            },
+            {
+              id: 'amount',
+              header: 'Tutar',
+              className: 'text-right',
+              cell: p => <span className="font-semibold text-slate-900">{money(p.amount)}</span>,
+            },
+            {
+              id: 'allocated',
+              header: 'Mahsup',
+              className: 'text-right',
+              cell: p => (
+                <>
+                  {money(p.allocatedAmount)}
+                  {p.unallocatedAmount > 0 && (
+                    <div className="text-xs text-amber-700">avans {money(p.unallocatedAmount)}</div>
+                  )}
+                </>
+              ),
+            },
+            {
+              id: 'invoices',
+              header: 'Faturalar',
+              cell: p => (
+                <span className="text-xs">
+                  {p.allocations.length === 0
+                    ? <span className="text-slate-400">-</span>
+                    : p.allocations.map(a => (
+                        <div key={a.id || a.invoiceId}>
+                          {a.invoiceNumber} · {money(a.amount)}
+                        </div>
+                      ))}
+                </span>
+              ),
+            },
+            {
+              id: 'actions',
+              header: 'İşlem',
+              className: 'text-right',
+              cell: p => (
+                <div className="flex justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setStatementCustomerId(p.customerId)}
+                    className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                    aria-label="Ekstre"
+                    title="Ekstre"
+                  >
+                    <FileText size={16} />
+                  </button>
+                  {canManagePayments && (
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(p)}
+                      disabled={deletePayment.isPending}
+                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-50"
+                      aria-label="Sil"
+                      title="Sil"
                     >
-                      {money(b.balance)}
-                    </td>
-                    <td className="p-4 text-right">{b.openInvoiceCount}</td>
-                    <td className="p-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setStatementCustomerId(b.customerId)}
-                        className="inline-flex items-center gap-1 text-blue-600 hover:underline"
-                      >
-                        <FileText size={14} /> Ekstre
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              ),
+            },
+          ]}
+        />
+      ) : (
+        <DataTable
+          isLoading={balancesLoading}
+          isError={balancesError}
+          errorText="Bakiyeler yüklenirken hata oluştu."
+          emptyText="Bakiye kaydı yok."
+          searchPlaceholder="Cari ara…"
+          rows={balances ?? []}
+          rowKey={b => b.customerId}
+          columns={[
+            {
+              id: 'customer',
+              header: 'Cari',
+              searchValue: b => b.customerName,
+              cell: b => <span className="font-medium text-slate-900">{b.customerName}</span>,
+            },
+            {
+              id: 'type',
+              header: 'Tür',
+              cell: b => (b.customerType === 1 ? 'Müşteri' : 'Tedarikçi'),
+            },
+            {
+              id: 'invoiced',
+              header: 'Faturalanan',
+              className: 'text-right',
+              cell: b => money(b.totalInvoiced),
+            },
+            {
+              id: 'paid',
+              header: 'Tahsil/Ödenen',
+              className: 'text-right',
+              cell: b => money(b.totalPaid),
+            },
+            {
+              id: 'balance',
+              header: 'Bakiye',
+              className: 'text-right',
+              cell: b => (
+                <span
+                  className={`font-semibold ${
+                    b.balance > 0
+                      ? b.customerType === 1 ? 'text-emerald-700' : 'text-rose-700'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {money(b.balance)}
+                </span>
+              ),
+            },
+            {
+              id: 'openInvoices',
+              header: 'Açık fatura',
+              className: 'text-right',
+              cell: b => b.openInvoiceCount,
+            },
+            {
+              id: 'actions',
+              header: 'İşlem',
+              className: 'text-right',
+              cell: b => (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setStatementCustomerId(b.customerId)}
+                    className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                    aria-label="Ekstre"
+                    title="Ekstre"
+                  >
+                    <FileText size={16} />
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+        />
       )}
 
       <PaymentFormModal isOpen={isFormOpen} onClose={() => setFormOpen(false)} />
@@ -274,6 +339,7 @@ function SummaryCard({
 }
 
 function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+  const toast = useToast();
   const { data: customers } = useCustomers();
   const createPayment = useCreatePayment();
 
@@ -306,12 +372,18 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
   useEffect(() => {
     if (!isOpen) return;
     setDirection(PaymentDirection.Incoming);
+    setCustomerId('');
     setMethod(PaymentMethod.BankTransfer);
     setAmount(0);
-    setPaymentDate(new Date().toISOString().slice(0, 10));
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    setPaymentDate(`${y}-${m}-${d}`);
     setReferenceNumber('');
     setDescription('');
     setAutoAllocate(true);
+    setManualAllocations({});
   }, [isOpen]);
 
   const manualTotal = Object.values(manualAllocations).reduce((sum, v) => sum + (v || 0), 0);
@@ -320,11 +392,11 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerId) {
-      alert('Cari seçin.');
+      toast.error('Cari seçin.');
       return;
     }
     if (amount <= 0) {
-      alert('Tutar 0’dan büyük olmalıdır.');
+      toast.error('Tutar 0’dan büyük olmalıdır.');
       return;
     }
 
@@ -334,7 +406,7 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
         .filter(([, value]) => value > 0)
         .map(([invoiceId, value]) => ({ invoiceId, amount: value }));
       if (manualTotal > amount) {
-        alert('Mahsup toplamı belge tutarını aşamaz.');
+        toast.error('Mahsup toplamı belge tutarını aşamaz.');
         return;
       }
     }
@@ -352,7 +424,7 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
       },
       {
         onSuccess: () => onClose(),
-        onError: err => alert(getErrorMessage(err)),
+        onError: err => toast.apiError(err),
       }
     );
   };
@@ -362,9 +434,9 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">İşlem</label>
+            <label className="field-label">İşlem</label>
             <select
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={direction}
               onChange={e => setDirection(Number(e.target.value) as PaymentDirection)}
             >
@@ -373,10 +445,10 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Cari</label>
+            <label className="field-label">Cari</label>
             <select
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={customerId}
               onChange={e => setCustomerId(e.target.value)}
             >
@@ -390,21 +462,21 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
 
         <div className="grid grid-cols-3 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Tutar</label>
+            <label className="field-label">Tutar</label>
             <input
               type="number"
               min={0}
               step="0.01"
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={amount}
               onChange={e => setAmount(Number(e.target.value))}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Yöntem</label>
+            <label className="field-label">Yöntem</label>
             <select
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={method}
               onChange={e => setMethod(Number(e.target.value) as PaymentMethod)}
             >
@@ -414,11 +486,11 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Tarih</label>
+            <label className="field-label">Tarih</label>
             <input
               type="date"
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={paymentDate}
               onChange={e => setPaymentDate(e.target.value)}
             />
@@ -427,20 +499,20 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Referans</label>
+            <label className="field-label">Referans</label>
             <input
               type="text"
               placeholder="Havale no, çek no..."
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={referenceNumber}
               onChange={e => setReferenceNumber(e.target.value)}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Açıklama</label>
+            <label className="field-label">Açıklama</label>
             <input
               type="text"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={description}
               onChange={e => setDescription(e.target.value)}
             />
@@ -484,7 +556,7 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
                       min={0}
                       max={inv.remainingAmount}
                       step="0.01"
-                      className="w-32 border border-slate-300 rounded-lg px-2 py-1 text-right"
+                      className="field-input w-32 py-1 text-right"
                       value={manualAllocations[inv.id] ?? ''}
                       onChange={e =>
                         setManualAllocations(prev => ({ ...prev, [inv.id]: Number(e.target.value) }))
@@ -501,13 +573,11 @@ function PaymentFormModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =>
           )}
         </div>
 
-        <button
-          type="submit"
-          disabled={createPayment.isPending}
-          className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
-        >
-          Kaydet
-        </button>
+        <ModalFormFooter
+          onCancel={onClose}
+          submitLabel="Kaydet"
+          isSubmitting={createPayment.isPending}
+        />
       </form>
     </Modal>
   );
@@ -530,7 +600,7 @@ function StatementModal({
       maxWidthClass="max-w-3xl"
     >
       {isLoading || !data ? (
-        <p className="text-slate-500">Yükleniyor...</p>
+        <LoadingBlock rows={6} />
       ) : (
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-3 text-sm">
@@ -548,7 +618,7 @@ function StatementModal({
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
+          <div className="card overflow-x-auto">
             <table className="w-full text-left text-sm text-slate-600">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
                 <tr>

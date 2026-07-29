@@ -24,5 +24,8 @@ public class SalesOrder : BaseEntity, IMustHaveTenant
     public Guid? FulfilledInvoiceId { get; set; }
     public Invoice? FulfilledInvoice { get; set; }
 
+    /// <summary>Optimistic concurrency token — eşzamanlı onay/sevk çift belge üretemez.</summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
     public ICollection<SalesOrderLine> Lines { get; set; } = new List<SalesOrderLine>();
 }

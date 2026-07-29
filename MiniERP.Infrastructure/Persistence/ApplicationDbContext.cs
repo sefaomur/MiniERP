@@ -105,6 +105,22 @@ public class ApplicationDbContext : DbContext
             .Property(p => p.RowVersion)
             .IsRowVersion();
 
+        modelBuilder.Entity<ProductStock>()
+            .Property(s => s.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<Invoice>()
+            .Property(i => i.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<SalesOrder>()
+            .Property(o => o.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<ProductionOrderOperation>()
+            .Property(o => o.RowVersion)
+            .IsRowVersion();
+
         modelBuilder.Entity<User>()
             .HasIndex(u => new { u.TenantId, u.Email })
             .IsUnique();
@@ -128,6 +144,16 @@ public class ApplicationDbContext : DbContext
             .WithMany()
             .HasForeignKey(i => i.SourceWaybillId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Invoice>()
+            .HasOne(i => i.SourcePurchaseOrder)
+            .WithMany()
+            .HasForeignKey(i => i.SourcePurchaseOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Invoice>()
+            .HasIndex(i => i.SourcePurchaseOrderId)
+            .HasFilter("[SourcePurchaseOrderId] IS NOT NULL");
 
         modelBuilder.Entity<InvoiceLine>()
             .HasIndex(l => l.StockMovementId)

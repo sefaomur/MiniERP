@@ -398,6 +398,15 @@ namespace MiniERP.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid?>("SourcePurchaseOrderId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("SourceWaybillId")
                         .HasColumnType("uniqueidentifier");
 
@@ -425,6 +434,9 @@ namespace MiniERP.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
+
+                    b.HasIndex("SourcePurchaseOrderId")
+                        .HasFilter("[SourcePurchaseOrderId] IS NOT NULL");
 
                     b.HasIndex("SourceWaybillId")
                         .IsUnique()
@@ -813,6 +825,12 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Property<int>("ReservedQuantity")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<string>("TenantId")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
@@ -958,6 +976,12 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Property<Guid>("ProductionOrderId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<int>("Sequence")
                         .HasColumnType("int");
 
@@ -1096,6 +1120,12 @@ namespace MiniERP.Infrastructure.Migrations
                     b.Property<string>("OrderNumber")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -1629,12 +1659,19 @@ namespace MiniERP.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("MiniERP.Domain.Entities.PurchaseOrder", "SourcePurchaseOrder")
+                        .WithMany()
+                        .HasForeignKey("SourcePurchaseOrderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("MiniERP.Domain.Entities.Invoice", "SourceWaybill")
                         .WithMany()
                         .HasForeignKey("SourceWaybillId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Customer");
+
+                    b.Navigation("SourcePurchaseOrder");
 
                     b.Navigation("SourceWaybill");
                 });

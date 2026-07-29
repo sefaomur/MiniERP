@@ -18,5 +18,9 @@ public interface IInvoiceRepository
     Task<IReadOnlyList<Invoice>> GetOpenByCustomerAsync(Guid customerId, InvoiceType type);
 
     Task<bool> ExternalNumberExistsAsync(Guid customerId, string externalInvoiceNumber, DocumentKind documentKind);
+
+    /// <summary>Cariye bağlı herhangi bir belge (irsaliye dahil) var mı.</summary>
+    Task<bool> AnyForCustomerAsync(Guid customerId);
+
     Task<bool> SaveChangesAsync();
 }

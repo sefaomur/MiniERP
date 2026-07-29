@@ -139,6 +139,19 @@ public class StockTransferService : IStockTransferService
                 await _lotStockService.ApplyIssueAsync(product, issue, line.LotNumber);
                 await _movementRepository.AddAsync(issue);
 
+                var entryLotNumber = line.LotNumber;
+                DateTime? entryExpiry = null;
+                if (issue.Lots.Count > 0)
+                {
+                    var matched = !string.IsNullOrWhiteSpace(line.LotNumber)
+                        ? issue.Lots.FirstOrDefault(l =>
+                            string.Equals(l.InventoryLot?.LotNumber, line.LotNumber.Trim(), StringComparison.OrdinalIgnoreCase))
+                        : null;
+                    var sourceLot = matched ?? issue.Lots.First();
+                    entryLotNumber ??= sourceLot.InventoryLot?.LotNumber;
+                    entryExpiry = sourceLot.InventoryLot?.ExpiryDate;
+                }
+
                 var entry = new StockMovement
                 {
                     ProductId = product.Id,
@@ -153,7 +166,7 @@ public class StockTransferService : IStockTransferService
                     LineTotal = 0,
                     Description = $"Transfer {transfer.TransferNumber} (giriş)"
                 };
-                await _lotStockService.ApplyEntryAsync(product, entry, line.LotNumber);
+                await _lotStockService.ApplyEntryAsync(product, entry, entryLotNumber, entryExpiry);
                 await _movementRepository.AddAsync(entry);
 
                 line.IssueMovementId = issue.Id;

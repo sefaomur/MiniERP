@@ -1,4 +1,5 @@
 import { Modal } from './Modal';
+import { LoadingBlock } from './LoadingBlock';
 import { useProductLots } from '../hooks/useProducts';
 import type { Product } from '../types';
 
@@ -12,8 +13,8 @@ export const ProductLotsModal = ({ product, onClose }: ProductLotsModalProps) =>
 
   return (
     <Modal isOpen={!!product} onClose={onClose} title={product ? `Partiler — ${product.name}` : 'Partiler'}>
-      {isLoading && <p className="text-slate-500 text-sm">Yükleniyor...</p>}
-      {isError && <p className="text-red-500 text-sm">Parti listesi alınamadı.</p>}
+      {isLoading && <LoadingBlock rows={4} />}
+      {isError && <div className="alert-error">Parti listesi alınamadı.</div>}
       {!isLoading && !isError && (lots?.length ?? 0) === 0 && (
         <p className="text-slate-500 text-sm">Bu ürün için kayıtlı parti yok.</p>
       )}
@@ -45,12 +46,8 @@ export const ProductLotsModal = ({ product, onClose }: ProductLotsModalProps) =>
           </table>
         </div>
       )}
-      <div className="pt-4 flex justify-end border-t border-slate-100 mt-4">
-        <button
-          type="button"
-          onClick={onClose}
-          className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition"
-        >
+      <div className="mt-4 flex justify-end border-t border-slate-100 pt-4">
+        <button type="button" onClick={onClose} className="btn-secondary">
           Kapat
         </button>
       </div>

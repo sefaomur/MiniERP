@@ -36,9 +36,12 @@ public class DocumentNumberService : IDocumentNumberService
 
     private async Task EnsureSequenceRowAsync(string tenantId, string documentType, int year)
     {
+        // UPDLOCK+HOLDLOCK, (TenantId, DocumentType, Year) benzersiz indeksi üzerinde
+        // key-range kilidi alır; kilitsiz iki istek aynı anda IF NOT EXISTS'ten geçip
+        // duplicate key hatasına düşüyordu.
         await _context.Database.ExecuteSqlInterpolatedAsync($@"
 IF NOT EXISTS (
-    SELECT 1 FROM DocumentSequences
+    SELECT 1 FROM DocumentSequences WITH (UPDLOCK, HOLDLOCK)
     WHERE TenantId = {tenantId} AND DocumentType = {documentType} AND [Year] = {year})
 INSERT INTO DocumentSequences (Id, TenantId, DocumentType, [Year], LastNumber, CreatedAt, UpdatedAt)
 VALUES ({Guid.NewGuid()}, {tenantId}, {documentType}, {year}, 0, SYSUTCDATETIME(), NULL)");

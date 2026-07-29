@@ -18,6 +18,9 @@ public class ProductStock : BaseEntity, IMustHaveTenant
     /// <summary>Hareketli ortalama birim maliyet; her girişte yeniden hesaplanır.</summary>
     public decimal AverageCost { get; set; }
 
+    /// <summary>Optimistic concurrency token — eşzamanlı rezervasyon/stok güncellemeleri birbirini ezemez.</summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
     public int AvailableQuantity => Quantity - ReservedQuantity;
 
     public decimal StockValue => Quantity * AverageCost;
