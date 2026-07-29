@@ -19,6 +19,7 @@ public class InvoiceService : IInvoiceService
     private readonly IAuditService _auditService;
     private readonly IWarehouseService _warehouseService;
     private readonly ISalesOrderRepository _salesOrderRepository;
+    private readonly IPurchaseOrderRepository _purchaseOrderRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public InvoiceService(
@@ -30,6 +31,7 @@ public class InvoiceService : IInvoiceService
         IAuditService auditService,
         IWarehouseService warehouseService,
         ISalesOrderRepository salesOrderRepository,
+        IPurchaseOrderRepository purchaseOrderRepository,
         IUnitOfWork unitOfWork)
     {
         _invoiceRepository = invoiceRepository;
@@ -40,6 +42,7 @@ public class InvoiceService : IInvoiceService
         _auditService = auditService;
         _warehouseService = warehouseService;
         _salesOrderRepository = salesOrderRepository;
+        _purchaseOrderRepository = purchaseOrderRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -61,11 +64,26 @@ public class InvoiceService : IInvoiceService
         if (invoice == null)
             throw new NotFoundException("Fatura bulunamadı.");
 
-        if (invoice.Status == InvoiceStatus.PendingWarehouse)
-            throw new BusinessRuleException("Depo onayı bekleyen belge mali olarak işaretlenemez. Önce depocu onaylamalı.");
+        if (dto.Status == invoice.Status)
+            return;
 
-        if (invoice.DocumentKind == DocumentKind.Waybill && dto.Status == InvoiceStatus.Paid)
-            throw new BusinessRuleException("İrsaliye ödendi olarak işaretlenemez.");
+        // Tahsilat kaydı olan faturanın mali durumu elle değiştirilemez; kaynak tahsilat/ödeme belgesidir.
+        if (invoice.PaidAmount > 0)
+            throw new BusinessRuleException(
+                invoice.RemainingAmount > 0
+                    ? $"Faturada kısmi tahsilat var (kalan {invoice.RemainingAmount:N2}). " +
+                      "Durum, kalan tutar tahsil edildiğinde otomatik güncellenir."
+                    : "Fatura tahsilat kaydıyla kapatılmış; durumu elle değiştirilemez.");
+
+        var allowed =
+            invoice.Status == InvoiceStatus.Issued &&
+            dto.Status == InvoiceStatus.Paid &&
+            invoice.DocumentKind == DocumentKind.Invoice;
+
+        if (!allowed)
+            throw new BusinessRuleException(
+                "Geçersiz durum geçişi. Elle yalnızca kesilmiş (Issued) faturalar Ödendi (Paid) yapılabilir; " +
+                "depo onayı veya stok geri alma bu uçtan yapılamaz.");
 
         invoice.Status = dto.Status;
         await _auditService.LogAsync(
@@ -299,6 +317,9 @@ public class InvoiceService : IInvoiceService
         if (invoice.Status == InvoiceStatus.Paid)
             throw new BusinessRuleException("Ödenmiş fatura silinemez.");
 
+        if (invoice.PaidAmount > 0)
+            throw new BusinessRuleException("Faturaya mahsup edilmiş tahsilat/ödeme var; önce ilgili kaydı silin.");
+
         if (invoice.DocumentKind == DocumentKind.Waybill)
         {
             var billing = await _invoiceRepository.GetBySourceWaybillIdAsync(id);
@@ -355,6 +376,30 @@ public class InvoiceService : IInvoiceService
                 }
             }
 
+            if (invoice.SourcePurchaseOrderId is Guid poId)
+            {
+                var purchaseOrder = await _purchaseOrderRepository.GetByIdAsync(poId);
+                if (purchaseOrder != null)
+                {
+                    foreach (var invLine in invoice.Lines)
+                    {
+                        var poLine = purchaseOrder.Lines.FirstOrDefault(l => l.ProductId == invLine.ProductId);
+                        if (poLine == null)
+                            continue;
+                        poLine.ReceivedQuantity = Math.Max(0, poLine.ReceivedQuantity - invLine.Quantity);
+                    }
+
+                    if (purchaseOrder.LastReceivedInvoiceId == invoice.Id)
+                        purchaseOrder.LastReceivedInvoiceId = null;
+
+                    purchaseOrder.Status = purchaseOrder.Lines.Any(l => l.ReceivedQuantity > 0)
+                        ? (purchaseOrder.Lines.All(l => l.ReceivedQuantity >= l.Quantity)
+                            ? PurchaseOrderStatus.Received
+                            : PurchaseOrderStatus.PartiallyReceived)
+                        : PurchaseOrderStatus.Confirmed;
+                }
+            }
+
             _invoiceRepository.Delete(invoice);
             await _auditService.LogAsync(
                 AuditActions.Deleted,
@@ -363,7 +408,9 @@ public class InvoiceService : IInvoiceService
                 invoice.InvoiceNumber,
                 linkedOrder != null
                     ? "Sevk irsaliyesi silindi; sipariş onaylıya alındı."
-                    : "Belge silindi; ilişkili stok hareketleri geri alındı.");
+                    : invoice.SourcePurchaseOrderId.HasValue
+                        ? "Mal kabul irsaliyesi silindi; PO kabul miktarı geri alındı."
+                        : "Belge silindi; ilişkili stok hareketleri geri alındı.");
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
         }
@@ -388,6 +435,8 @@ public class InvoiceService : IInvoiceService
         SubTotal = i.SubTotal,
         TaxTotal = i.TaxTotal,
         GrandTotal = i.GrandTotal,
+        PaidAmount = i.PaidAmount,
+        RemainingAmount = i.RemainingAmount,
         Description = i.Description,
         SourceWaybillId = i.SourceWaybillId,
         SourceWaybillNumber = i.SourceWaybill?.InvoiceNumber,

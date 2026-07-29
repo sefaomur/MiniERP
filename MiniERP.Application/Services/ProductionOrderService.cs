@@ -208,9 +208,16 @@ public class ProductionOrderService : IProductionOrderService
         await _unitOfWork.BeginTransactionAsync();
         try
         {
+            var componentCostTotal = 0m;
+
             foreach (var line in order.Lines)
             {
-                var issueQty = ComponentIssueForDelta(line.QuantityPerUnit, delta);
+                var finishedBefore = target.CompletedQuantity;
+                var finishedAfter = finishedBefore + delta;
+                var issueQty = ComponentIssueForProgress(line.QuantityPerUnit, finishedBefore, finishedAfter);
+                if (issueQty <= 0)
+                    continue;
+
                 var component = await _productRepository.GetByIdAsync(line.ComponentProductId);
                 if (component == null)
                     throw new NotFoundException($"Bileşen bulunamadı: {line.ComponentProductName}");
@@ -229,6 +236,7 @@ public class ProductionOrderService : IProductionOrderService
                 };
                 await _lotStockService.ApplyIssueAsync(component, issueMovement);
                 await _movementRepository.AddAsync(issueMovement);
+                componentCostTotal += issueMovement.CostTotal;
             }
 
             var entryLot = finishedProduct.TrackLots
@@ -242,6 +250,8 @@ public class ProductionOrderService : IProductionOrderService
                 Category = StockMovementCategory.Production,
                 Quantity = delta,
                 UnitPrice = finishedProduct.Price,
+                // Mamül maliyeti tüketilen bileşenlerin maliyetinden gelir.
+                UnitCost = delta > 0 ? Math.Round(componentCostTotal / delta, 4) : 0,
                 TaxAmount = 0,
                 LineTotal = delta * finishedProduct.Price,
                 Description = $"Üretim emri {order.OrderNumber} — mamül girişi ({delta} adet)"
@@ -320,10 +330,17 @@ public class ProductionOrderService : IProductionOrderService
         return Math.Min(orderQty, ops[index - 1].CompletedQuantity);
     }
 
-    private static int ComponentIssueForDelta(decimal quantityPerUnit, int delta)
+    /// <summary>
+    /// Kesirli reçetelerde parçalı bildirimin toplam sarfiyatı, kümülatif Ceiling farkına göre hesaplanır.
+    /// </summary>
+    private static int ComponentIssueForProgress(decimal quantityPerUnit, int finishedBefore, int finishedAfter)
     {
-        var qty = (int)Math.Ceiling(quantityPerUnit * delta);
-        return qty < 1 ? 1 : qty;
+        if (finishedAfter <= finishedBefore)
+            return 0;
+
+        var before = (int)Math.Ceiling(quantityPerUnit * finishedBefore);
+        var after = (int)Math.Ceiling(quantityPerUnit * finishedAfter);
+        return Math.Max(0, after - before);
     }
 
     private static void ApplyOperationProgress(ProductionOrderOperation op, int delta, int orderQty)

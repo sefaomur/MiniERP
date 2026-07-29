@@ -1,8 +1,14 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardList, Eye, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Edit, Eye, Plus, Trash2, Truck, XCircle } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
+import { LoadingBlock } from '../components/LoadingBlock';
 import { BomModal } from '../components/BomModal';
+import { useToast, useConfirm } from '../components/feedback';
 import { useCustomers } from '../hooks/useCustomers';
 import { useProducts } from '../hooks/useProducts';
 import { useCustomerPrices } from '../hooks/useCustomerPrices';
@@ -18,7 +24,6 @@ import {
   useSalesOrder,
   useSalesOrderAvailability,
 } from '../hooks/useSalesOrders';
-import { getErrorMessage } from '../services/api';
 import {
   SalesOrderStatus,
   SuggestedStockAction,
@@ -36,13 +41,13 @@ const statusLabel = (s: SalesOrderStatus) => {
   }
 };
 
-const statusBadge = (s: SalesOrderStatus) => {
+const statusTone = (s: SalesOrderStatus): 'slate' | 'emerald' | 'rose' | 'blue' => {
   switch (s) {
-    case SalesOrderStatus.Draft: return 'bg-slate-100 text-slate-700';
-    case SalesOrderStatus.Confirmed: return 'bg-emerald-50 text-emerald-700';
-    case SalesOrderStatus.Cancelled: return 'bg-red-50 text-red-700';
-    case SalesOrderStatus.Fulfilled: return 'bg-blue-50 text-blue-700';
-    default: return 'bg-slate-100 text-slate-600';
+    case SalesOrderStatus.Draft: return 'slate';
+    case SalesOrderStatus.Confirmed: return 'emerald';
+    case SalesOrderStatus.Cancelled: return 'rose';
+    case SalesOrderStatus.Fulfilled: return 'blue';
+    default: return 'slate';
   }
 };
 
@@ -52,6 +57,8 @@ const money = (n: number) =>
 type LineForm = UpsertSalesOrderLineDto & { key: string };
 
 export const Orders = () => {
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data: orders, isLoading, isError } = useSalesOrders();
   const { data: customers } = useCustomers();
   const { data: products } = useProducts();
@@ -73,6 +80,7 @@ export const Orders = () => {
   const [customerId, setCustomerId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [description, setDescription] = useState('');
+  const [orderDate, setOrderDate] = useState<string | null>(null);
   const [lines, setLines] = useState<LineForm[]>([
     { key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 },
   ]);
@@ -103,6 +111,7 @@ export const Orders = () => {
     setCustomerId('');
     setWarehouseId(defaultWarehouseId);
     setDescription('');
+    setOrderDate(null);
     setLines([{ key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 }]);
   };
 
@@ -117,12 +126,14 @@ export const Orders = () => {
     orderCustomerId: string,
     orderWarehouseId: string | null | undefined,
     orderDescription: string | null | undefined,
-    orderLines: UpsertSalesOrderLineDto[]
+    orderLines: UpsertSalesOrderLineDto[],
+    existingOrderDate: string
   ) => {
     setEditingId(id);
     setCustomerId(orderCustomerId);
     setWarehouseId(orderWarehouseId ?? defaultWarehouseId);
     setDescription(orderDescription ?? '');
+    setOrderDate(existingOrderDate);
     setLines(orderLines.map(l => ({ ...l, key: crypto.randomUUID() })));
     setIsFormOpen(true);
   };
@@ -147,7 +158,7 @@ export const Orders = () => {
     e.preventDefault();
     const validLines = lines.filter(l => l.productId && l.quantity > 0);
     if (!customerId || validLines.length === 0) {
-      alert('Cari ve en az bir satır gerekli.');
+      toast.error('Cari ve en az bir satır gerekli.');
       return;
     }
     const payload = {
@@ -156,11 +167,11 @@ export const Orders = () => {
       description: description || null,
       lines: validLines.map(({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice })),
     };
-    const onError = (err: unknown) => alert(getErrorMessage(err));
+    const onError = (err: unknown) => toast.apiError(err);
 
     if (editingId) {
       updateMutation.mutate(
-        { id: editingId, data: { ...payload, orderDate: new Date().toISOString() } },
+        { id: editingId, data: { ...payload, orderDate: orderDate ?? new Date().toISOString() } },
         {
           onSuccess: () => { setIsFormOpen(false); resetForm(); },
           onError,
@@ -174,139 +185,177 @@ export const Orders = () => {
     }
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Siparişler yükleniyor...</div>;
-  if (isError) return <div className="text-xl text-red-500">Siparişler yüklenirken hata oluştu.</div>;
-
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800 flex items-center gap-2">
-            <ClipboardList size={28} /> Satış Siparişleri
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Onayda stok rezerve edilir (ATP). Fiziksel stok Depo Onayı’nda düşer.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2"
-        >
-          <Plus size={20} /> Yeni Sipariş
-        </button>
-      </div>
+      <PageHeader
+        title="Satış Siparişleri"
+        description="Onayda stok rezerve edilir (ATP). Fiziksel stok Depo Onayı’nda düşer."
+        actions={
+          <button type="button" onClick={openCreate} className="btn-primary">
+            <Plus size={18} /> Yeni Sipariş
+          </button>
+        }
+      />
 
-      <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-left text-sm text-slate-600">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-            <tr>
-              <th className="p-4 font-semibold">Sipariş No</th>
-              <th className="p-4 font-semibold">Tarih</th>
-              <th className="p-4 font-semibold">Cari</th>
-              <th className="p-4 font-semibold">Durum</th>
-              <th className="p-4 font-semibold">Kalem</th>
-              <th className="p-4 font-semibold text-right">İşlem</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {(orders ?? []).length === 0 ? (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-500">Henüz sipariş yok.</td>
-              </tr>
-            ) : (
-              (orders ?? []).map(o => (
-                <tr key={o.id} className="hover:bg-slate-50">
-                  <td className="p-4 font-mono font-medium text-slate-900">{o.orderNumber}</td>
-                  <td className="p-4">{new Date(o.orderDate).toLocaleDateString('tr-TR')}</td>
-                  <td className="p-4 font-medium text-slate-900">{o.customerName}</td>
-                  <td className="p-4">
-                    <span className={`px-2 py-1 rounded text-xs font-semibold ${statusBadge(o.status)}`}>
-                      {statusLabel(o.status)}
-                    </span>
-                  </td>
-                  <td className="p-4">{o.lines.length} kalem</td>
-                  <td className="p-4 text-right space-x-2">
+      <DataTable
+        isLoading={isLoading}
+        isError={isError}
+        errorText="Siparişler yüklenirken hata oluştu."
+        emptyText="Henüz sipariş yok."
+        searchPlaceholder="Sipariş no veya cari ara…"
+        rows={orders ?? []}
+        rowKey={o => o.id}
+        columns={[
+          {
+            id: 'orderNumber',
+            header: 'Sipariş No',
+            searchValue: o => o.orderNumber,
+            cell: o => <span className="font-mono font-medium text-slate-900">{o.orderNumber}</span>,
+          },
+          {
+            id: 'date',
+            header: 'Tarih',
+            cell: o => new Date(o.orderDate).toLocaleDateString('tr-TR'),
+          },
+          {
+            id: 'customer',
+            header: 'Cari',
+            searchValue: o => o.customerName,
+            cell: o => <span className="font-medium text-slate-900">{o.customerName}</span>,
+          },
+          {
+            id: 'status',
+            header: 'Durum',
+            cell: o => <StatusBadge tone={statusTone(o.status)}>{statusLabel(o.status)}</StatusBadge>,
+          },
+          {
+            id: 'lines',
+            header: 'Kalem',
+            cell: o => `${o.lines.length} kalem`,
+          },
+          {
+            id: 'actions',
+            header: 'İşlem',
+            className: 'text-right',
+            cell: o => (
+              <div className="flex justify-end gap-1">
+                <button
+                  type="button"
+                  onClick={() => setDetailId(o.id)}
+                  className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                  aria-label="Detay"
+                  title="Detay"
+                >
+                  <Eye size={16} />
+                </button>
+                {o.status === SalesOrderStatus.Draft && (
+                  <>
                     <button
                       type="button"
-                      onClick={() => setDetailId(o.id)}
-                      className="inline-flex items-center gap-1 text-blue-600 hover:bg-blue-50 px-2 py-1 rounded"
+                      className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                      onClick={() => openEdit(o.id, o.customerId, o.warehouseId, o.description, o.lines, o.orderDate)}
+                      aria-label="Düzenle"
+                      title="Düzenle"
                     >
-                      <Eye size={16} /> Detay
+                      <Edit size={16} />
                     </button>
-                    {o.status === SalesOrderStatus.Draft && (
-                      <>
-                        <button
-                          type="button"
-                          className="text-slate-600 hover:underline text-sm"
-                          onClick={() => openEdit(o.id, o.customerId, o.warehouseId, o.description, o.lines)}
-                        >
-                          Düzenle
-                        </button>
-                        <button
-                          type="button"
-                          className="text-emerald-600 hover:underline text-sm"
-                          onClick={() => {
-                            if (!window.confirm('Siparişi onaylamak istiyor musunuz? Yeterli ATP yoksa onay reddedilir ve stok rezerve edilir.')) return;
-                            confirmMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
-                          }}
-                        >
-                          Onayla
-                        </button>
-                        <button
-                          type="button"
-                          className="text-red-500 hover:underline text-sm"
-                          onClick={() => {
-                            if (!window.confirm('Taslak siparişi silmek istiyor musunuz?')) return;
-                            deleteMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
-                          }}
-                        >
-                          Sil
-                        </button>
-                      </>
-                    )}
-                    {o.status === SalesOrderStatus.Confirmed && (
-                      <>
-                        <button
-                          type="button"
-                          className="text-blue-700 hover:underline text-sm font-medium"
-                          disabled={fulfillMutation.isPending}
-                          onClick={() => {
-                            if (!window.confirm('Onaylı siparişten irsaliye oluşturulsun mu? Belge depo onayına düşer.')) return;
-                            fulfillMutation.mutate(o.id, {
-                              onSuccess: (data) => {
-                                alert(`Sevk belgesi oluşturuldu: ${data.fulfilledInvoiceNumber ?? '—'}. Depo Onayı’ndan stok uygulayın.`);
-                              },
-                              onError: err => alert(getErrorMessage(err)),
-                            });
-                          }}
-                        >
-                          Sevk oluştur
-                        </button>
-                        <button
-                          type="button"
-                          className="text-amber-700 hover:underline text-sm"
-                          onClick={() => {
-                            if (!window.confirm('Siparişi iptal etmek istiyor musunuz? Rezervasyon serbest kalır.')) return;
-                            cancelMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
-                          }}
-                        >
-                          İptal
-                        </button>
-                      </>
-                    )}
-                    {o.status === SalesOrderStatus.Fulfilled && o.fulfilledInvoiceNumber && (
-                      <Link to="/warehouse" className="text-blue-600 hover:underline text-sm">
-                        Belge: {o.fulfilledInvoiceNumber}
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
+                      aria-label="Onayla"
+                      title="Onayla"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Siparişi onayla',
+                          message: 'Siparişi onaylamak istiyor musunuz? Yeterli ATP yoksa onay reddedilir ve stok rezerve edilir.',
+                          confirmLabel: 'Onayla',
+                          tone: 'primary',
+                        });
+                        if (!ok) return;
+                        confirmMutation.mutate(o.id, { onError: err => toast.apiError(err) });
+                      }}
+                    >
+                      <CheckCircle2 size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                      aria-label="Sil"
+                      title="Sil"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Siparişi sil',
+                          message: 'Taslak siparişi silmek istiyor musunuz?',
+                          confirmLabel: 'Sil',
+                          tone: 'danger',
+                        });
+                        if (!ok) return;
+                        deleteMutation.mutate(o.id, { onError: err => toast.apiError(err) });
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
+                {o.status === SalesOrderStatus.Confirmed && (
+                  <>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 disabled:opacity-50"
+                      disabled={fulfillMutation.isPending}
+                      aria-label="Sevk oluştur"
+                      title="Sevk oluştur"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Sevk belgesi oluştur',
+                          message: 'Onaylı siparişten irsaliye oluşturulsun mu? Belge depo onayına düşer.',
+                          confirmLabel: 'Oluştur',
+                          tone: 'primary',
+                        });
+                        if (!ok) return;
+                        fulfillMutation.mutate(o.id, {
+                          onSuccess: (data) => {
+                            toast.success(`Sevk belgesi oluşturuldu: ${data.fulfilledInvoiceNumber ?? '—'}. Depo Onayı’ndan stok uygulayın.`);
+                          },
+                          onError: err => toast.apiError(err),
+                        });
+                      }}
+                    >
+                      <Truck size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
+                      aria-label="İptal"
+                      title="İptal"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Siparişi iptal et',
+                          message: 'Siparişi iptal etmek istiyor musunuz? Rezervasyon serbest kalır.',
+                          confirmLabel: 'İptal Et',
+                          tone: 'danger',
+                        });
+                        if (!ok) return;
+                        cancelMutation.mutate(o.id, { onError: err => toast.apiError(err) });
+                      }}
+                    >
+                      <XCircle size={16} />
+                    </button>
+                  </>
+                )}
+                {o.status === SalesOrderStatus.Fulfilled && o.fulfilledInvoiceNumber && (
+                  <Link
+                    to="/warehouse"
+                    className="inline-flex items-center px-2 text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    Belge: {o.fulfilledInvoiceNumber}
+                  </Link>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
 
       <Modal
         isOpen={isFormOpen}
@@ -316,10 +365,10 @@ export const Orders = () => {
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Cari</label>
+            <label className="field-label">Cari</label>
             <select
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={customerId}
               onChange={e => setCustomerId(e.target.value)}
             >
@@ -330,9 +379,9 @@ export const Orders = () => {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Depo (rezervasyon)</label>
+            <label className="field-label">Depo (rezervasyon)</label>
             <select
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={warehouseId}
               onChange={e => setWarehouseId(e.target.value)}
             >
@@ -343,19 +392,19 @@ export const Orders = () => {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Açıklama</label>
+            <label className="field-label">Açıklama</label>
             <input
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={description}
               onChange={e => setDescription(e.target.value)}
             />
           </div>
           <div className="space-y-2">
-            <div className="text-sm font-medium text-slate-700">Satırlar</div>
+            <div className="field-label mb-0">Satırlar</div>
             {lines.map((line, index) => (
               <div key={line.key} className="grid grid-cols-12 gap-2 items-center">
                 <select
-                  className="col-span-6 border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
+                  className="field-input col-span-6 py-1.5 text-sm"
                   value={line.productId}
                   onChange={e => handleProductChange(index, e.target.value)}
                 >
@@ -367,7 +416,7 @@ export const Orders = () => {
                 <input
                   type="number"
                   min={1}
-                  className="col-span-2 border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
+                  className="field-input col-span-2 py-1.5 text-sm"
                   value={line.quantity}
                   onChange={e => {
                     const next = [...lines];
@@ -379,7 +428,7 @@ export const Orders = () => {
                   type="number"
                   min={0}
                   step="0.01"
-                  className="col-span-3 border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
+                  className="field-input col-span-3 py-1.5 text-sm"
                   value={line.unitPrice}
                   onChange={e => {
                     const next = [...lines];
@@ -389,7 +438,7 @@ export const Orders = () => {
                 />
                 <button
                   type="button"
-                  className="col-span-1 text-red-500 flex justify-center"
+                  className="col-span-1 text-rose-500 flex justify-center rounded-lg p-1.5 hover:bg-rose-50"
                   onClick={() => setLines(lines.filter((_, i) => i !== index))}
                 >
                   <Trash2 size={16} />
@@ -398,19 +447,17 @@ export const Orders = () => {
             ))}
             <button
               type="button"
-              className="text-sm text-blue-600"
+              className="text-sm text-brand-600 hover:underline"
               onClick={() => setLines([...lines, { key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 }])}
             >
               + Satır ekle
             </button>
           </div>
-          <button
-            type="submit"
-            disabled={createMutation.isPending || updateMutation.isPending}
-            className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
-          >
-            Kaydet
-          </button>
+          <ModalFormFooter
+            onCancel={() => { setIsFormOpen(false); resetForm(); }}
+            submitLabel={editingId ? 'Güncelle' : 'Kaydet'}
+            isSubmitting={createMutation.isPending || updateMutation.isPending}
+          />
         </form>
       </Modal>
 
@@ -447,7 +494,7 @@ function OrderDetailModal({
       title={order ? `Sipariş: ${order.orderNumber}` : 'Sipariş detayı'}
       maxWidthClass="max-w-3xl"
     >
-      {isLoading && <div className="text-slate-500 py-4">Yükleniyor...</div>}
+      {isLoading && <LoadingBlock rows={5} />}
       {order && (
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
@@ -461,9 +508,7 @@ function OrderDetailModal({
             </div>
             <div>
               <div className="text-xs text-slate-500">Durum</div>
-              <span className={`px-2 py-0.5 rounded text-xs font-semibold ${statusBadge(order.status)}`}>
-                {statusLabel(order.status)}
-              </span>
+              <StatusBadge tone={statusTone(order.status)}>{statusLabel(order.status)}</StatusBadge>
             </div>
             {order.warehouseName && (
               <div>
@@ -479,7 +524,7 @@ function OrderDetailModal({
             )}
           </div>
 
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
+          <div className="card overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 border-b">
                 <tr>

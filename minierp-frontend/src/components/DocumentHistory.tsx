@@ -1,35 +1,45 @@
 import { Calendar, ChevronDown, ChevronUp } from 'lucide-react';
 import { useState } from 'react';
+import { DataTable } from './DataTable';
+import { StatusBadge } from './StatusBadge';
 import { DocumentKind, InvoiceStatus, InvoiceType, type Invoice } from '../types';
 
 interface DocumentHistoryProps {
   invoices: Invoice[];
   type: InvoiceType;
   title: string;
+  isLoading?: boolean;
+  isError?: boolean;
 }
 
 const kindLabel = (kind: DocumentKind) =>
   kind === DocumentKind.Waybill ? 'İrsaliye' : 'Fatura';
 
-const statusLabel = (status: InvoiceStatus) => {
+const statusInfo = (status: InvoiceStatus): { text: string; tone: 'amber' | 'blue' | 'emerald' | 'slate' } => {
   switch (status) {
     case InvoiceStatus.PendingWarehouse:
-      return { text: 'Depo onayı bekliyor', className: 'bg-amber-50 text-amber-700 border-amber-100' };
+      return { text: 'Depo onayı bekliyor', tone: 'amber' };
     case InvoiceStatus.Issued:
-      return { text: 'Kesildi', className: 'bg-blue-50 text-blue-700 border-blue-100' };
+      return { text: 'Kesildi', tone: 'blue' };
     case InvoiceStatus.Paid:
-      return { text: 'Ödendi', className: 'bg-emerald-50 text-emerald-700 border-emerald-100' };
+      return { text: 'Ödendi', tone: 'emerald' };
     default:
-      return { text: 'Taslak', className: 'bg-slate-50 text-slate-600 border-slate-100' };
+      return { text: 'Taslak', tone: 'slate' };
   }
 };
 
-export const DocumentHistory = ({ invoices, type, title }: DocumentHistoryProps) => {
+export const DocumentHistory = ({
+  invoices,
+  type,
+  title,
+  isLoading = false,
+  isError = false,
+}: DocumentHistoryProps) => {
   const [expanded, setExpanded] = useState(true);
   const filtered = invoices.filter(i => i.type === type);
 
   return (
-    <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
+    <div className="card overflow-hidden">
       <button
         type="button"
         onClick={() => setExpanded(v => !v)}
@@ -40,74 +50,90 @@ export const DocumentHistory = ({ invoices, type, title }: DocumentHistoryProps)
       </button>
 
       {expanded && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm text-slate-600">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-              <tr>
-                <th className="p-4 font-semibold">Tarih</th>
-                <th className="p-4 font-semibold">Tür</th>
-                <th className="p-4 font-semibold">Durum</th>
-                <th className="p-4 font-semibold">Sistem No</th>
-                {type === InvoiceType.Purchase && (
-                  <th className="p-4 font-semibold">Tedarikçi Belge No</th>
-                )}
-                <th className="p-4 font-semibold">Cari</th>
-                <th className="p-4 font-semibold">Satır</th>
-                <th className="p-4 font-semibold">Ara Toplam</th>
-                <th className="p-4 font-semibold">Vergi</th>
-                <th className="p-4 font-semibold">Genel Toplam</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={type === InvoiceType.Purchase ? 10 : 9} className="p-8 text-center text-slate-500">
-                    Henüz kayıt yok.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map(invoice => {
-                  const st = statusLabel(invoice.status);
-                  return (
-                    <tr key={invoice.id} className="hover:bg-slate-50 transition">
-                      <td className="p-4 text-slate-500">
-                        <span className="flex items-center gap-1">
-                          <Calendar size={14} />
-                          {new Date(invoice.issueDate).toLocaleDateString('tr-TR')}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <span className={`px-2 py-1 rounded-md text-xs font-semibold border ${
-                          invoice.documentKind === DocumentKind.Waybill
-                            ? 'bg-amber-50 text-amber-700 border-amber-100'
-                            : 'bg-blue-50 text-blue-700 border-blue-100'
-                        }`}>
-                          {kindLabel(invoice.documentKind)}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <span className={`px-2 py-1 rounded-md text-xs font-semibold border ${st.className}`}>
-                          {st.text}
-                        </span>
-                      </td>
-                      <td className="p-4 font-medium text-slate-900">{invoice.invoiceNumber}</td>
-                      {type === InvoiceType.Purchase && (
-                        <td className="p-4">{invoice.externalInvoiceNumber || '—'}</td>
-                      )}
-                      <td className="p-4">{invoice.customerName}</td>
-                      <td className="p-4">{invoice.lines.length}</td>
-                      <td className="p-4">₺{invoice.subTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</td>
-                      <td className="p-4">₺{invoice.taxTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}</td>
-                      <td className="p-4 font-bold text-slate-900">
-                        ₺{invoice.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          isLoading={isLoading}
+          isError={isError}
+          errorText="Belgeler yüklenirken hata oluştu."
+          emptyText="Henüz kayıt yok."
+          searchPlaceholder="Fatura no veya cari ara…"
+          rows={filtered}
+          rowKey={invoice => invoice.id}
+          columns={[
+            {
+              id: 'date',
+              header: 'Tarih',
+              cell: invoice => (
+                <span className="flex items-center gap-1 text-slate-500">
+                  <Calendar size={14} />
+                  {new Date(invoice.issueDate).toLocaleDateString('tr-TR')}
+                </span>
+              ),
+            },
+            {
+              id: 'kind',
+              header: 'Tür',
+              cell: invoice => (
+                <StatusBadge tone={invoice.documentKind === DocumentKind.Waybill ? 'amber' : 'blue'}>
+                  {kindLabel(invoice.documentKind)}
+                </StatusBadge>
+              ),
+            },
+            {
+              id: 'status',
+              header: 'Durum',
+              cell: invoice => {
+                const st = statusInfo(invoice.status);
+                return <StatusBadge tone={st.tone}>{st.text}</StatusBadge>;
+              },
+            },
+            {
+              id: 'invoiceNumber',
+              header: 'Sistem No',
+              searchValue: invoice => invoice.invoiceNumber,
+              cell: invoice => <span className="font-medium text-slate-900">{invoice.invoiceNumber}</span>,
+            },
+            ...(type === InvoiceType.Purchase
+              ? [
+                  {
+                    id: 'externalInvoiceNumber',
+                    header: 'Tedarikçi Belge No',
+                    searchValue: (invoice: Invoice) => invoice.externalInvoiceNumber,
+                    cell: (invoice: Invoice) => invoice.externalInvoiceNumber || '—',
+                  },
+                ]
+              : []),
+            {
+              id: 'customer',
+              header: 'Cari',
+              searchValue: invoice => invoice.customerName,
+              cell: invoice => invoice.customerName,
+            },
+            {
+              id: 'lines',
+              header: 'Satır',
+              cell: invoice => invoice.lines.length,
+            },
+            {
+              id: 'subTotal',
+              header: 'Ara Toplam',
+              cell: invoice => `₺${invoice.subTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`,
+            },
+            {
+              id: 'taxTotal',
+              header: 'Vergi',
+              cell: invoice => `₺${invoice.taxTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`,
+            },
+            {
+              id: 'grandTotal',
+              header: 'Genel Toplam',
+              cell: invoice => (
+                <span className="font-bold text-slate-900">
+                  ₺{invoice.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                </span>
+              ),
+            },
+          ]}
+        />
       )}
     </div>
   );

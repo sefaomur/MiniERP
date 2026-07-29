@@ -17,6 +17,8 @@ public class InvoiceDto
     public decimal SubTotal { get; set; }
     public decimal TaxTotal { get; set; }
     public decimal GrandTotal { get; set; }
+    public decimal PaidAmount { get; set; }
+    public decimal RemainingAmount { get; set; }
     public string? Description { get; set; }
     public Guid? SourceWaybillId { get; set; }
     public string? SourceWaybillNumber { get; set; }

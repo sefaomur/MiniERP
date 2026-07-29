@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { Modal } from './Modal';
+import { StatusBadge } from './StatusBadge';
+import { LoadingBlock } from './LoadingBlock';
 import { useInvoice, useApproveWarehouse } from '../hooks/useInvoices';
 import { useProducts } from '../hooks/useProducts';
 import { useWarehouses } from '../hooks/useWarehouses';
-import { getErrorMessage } from '../services/api';
+import { useToast, useConfirm } from './feedback';
 import { DocumentKind, InvoiceStatus, InvoiceType } from '../types';
 
 interface WarehouseInvoiceDetailModalProps {
@@ -16,6 +18,8 @@ const money = (n: number) =>
   `₺${n.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`;
 
 export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInvoiceDetailModalProps) => {
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data: invoice, isLoading, isError } = useInvoice(invoiceId);
   const { data: products } = useProducts();
   const { data: warehouses } = useWarehouses();
@@ -29,8 +33,9 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
   );
 
   useEffect(() => {
-    if (defaultWarehouseId && !warehouseId) setWarehouseId(defaultWarehouseId);
-  }, [defaultWarehouseId, warehouseId]);
+    setLotByLine({});
+    setWarehouseId(defaultWarehouseId);
+  }, [invoiceId, defaultWarehouseId]);
 
   const stockProducts = useMemo(() => {
     const list = [];
@@ -56,7 +61,7 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when invoice changes
   }, [invoice?.id, products]);
 
-  const handleApprove = () => {
+  const handleApprove = async () => {
     if (!invoice) return;
 
     const lineLots =
@@ -72,19 +77,23 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
 
     for (const lot of lineLots) {
       if (!lot.lotNumber) {
-        alert('Lot takibi açık ürünler için lot numarası giriniz.');
+        toast.error('Lot takibi açık ürünler için lot numarası giriniz.');
         return;
       }
     }
 
-    if (!window.confirm(`${invoice.invoiceNumber} numaralı belgeyi onaylayıp stok hareketini uygulamak istiyor musunuz?`)) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Belgeyi onayla',
+      message: `${invoice.invoiceNumber} numaralı belgeyi onaylayıp stok hareketini uygulamak istiyor musunuz?`,
+      confirmLabel: 'Onayla',
+      tone: 'primary',
+    });
+    if (!ok) return;
     approveMutation.mutate(
       { id: invoice.id, lineLots, warehouseId: warehouseId || null },
       {
         onSuccess: () => onClose(),
-        onError: err => alert(getErrorMessage(err, 'Onay sırasında bir hata oluştu. Stok yetersiz olabilir.')),
+        onError: err => toast.apiError(err, 'Onay sırasında bir hata oluştu. Stok yetersiz olabilir.'),
       }
     );
   };
@@ -100,8 +109,8 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
       title={invoice ? `Belge: ${invoice.invoiceNumber}` : 'Belge detayı'}
       maxWidthClass="max-w-4xl"
     >
-      {isLoading && <div className="text-slate-500 py-6">Yükleniyor...</div>}
-      {isError && <div className="text-red-500 py-6">Belge yüklenemedi.</div>}
+      {isLoading && <LoadingBlock rows={6} />}
+      {isError && <div className="alert-error">Belge yüklenemedi.</div>}
       {invoice && (
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
@@ -122,16 +131,12 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
             <div>
               <div className="text-xs text-slate-500">Tür</div>
               <div className="flex flex-wrap gap-1 mt-0.5">
-                <span className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                  invoice.type === InvoiceType.Sales ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'
-                }`}>
+                <StatusBadge tone={invoice.type === InvoiceType.Sales ? 'blue' : 'emerald'}>
                   {invoice.type === InvoiceType.Sales ? 'Satış' : 'Alış'}
-                </span>
-                <span className={`px-2 py-0.5 rounded text-xs font-semibold ${
-                  invoice.documentKind === DocumentKind.Waybill ? 'bg-amber-50 text-amber-700' : 'bg-slate-100 text-slate-600'
-                }`}>
+                </StatusBadge>
+                <StatusBadge tone={invoice.documentKind === DocumentKind.Waybill ? 'amber' : 'slate'}>
                   {invoice.documentKind === DocumentKind.Waybill ? 'İrsaliye' : 'Fatura'}
-                </span>
+                </StatusBadge>
               </div>
             </div>
             <div>
@@ -153,9 +158,9 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Depo</label>
+            <label className="field-label">Depo</label>
             <select
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={warehouseId}
               onChange={e => setWarehouseId(e.target.value)}
             >
@@ -173,7 +178,7 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
             </p>
           )}
 
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
+          <div className="card overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                 <tr>
@@ -203,7 +208,7 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
                         {productTrackLots(line.productId) ? (
                           <div className="flex flex-col gap-1 min-w-[9rem]">
                             <input
-                              className="border rounded px-2 py-1 text-xs"
+                              className="field-input px-2 py-1 text-xs"
                               placeholder="Lot no *"
                               value={lotByLine[line.id]?.lotNumber ?? ''}
                               onChange={e =>
@@ -218,7 +223,7 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
                             />
                             <input
                               type="date"
-                              className="border rounded px-2 py-1 text-xs"
+                              className="field-input px-2 py-1 text-xs"
                               value={lotByLine[line.id]?.expiryDate ?? ''}
                               onChange={e =>
                                 setLotByLine(prev => ({
@@ -249,7 +254,7 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
           </div>
 
           <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">
+            <button type="button" onClick={onClose} className="btn-secondary">
               Kapat
             </button>
             {invoice.status === InvoiceStatus.PendingWarehouse && (
@@ -257,7 +262,7 @@ export const WarehouseInvoiceDetailModal = ({ invoiceId, onClose }: WarehouseInv
                 type="button"
                 onClick={handleApprove}
                 disabled={approveMutation.isPending}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 disabled:opacity-50"
+                className="btn-primary"
               >
                 <CheckCircle2 size={18} />
                 Onayla

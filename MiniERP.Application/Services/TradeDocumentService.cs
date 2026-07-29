@@ -52,7 +52,8 @@ public class TradeDocumentService : ITradeDocumentService
             dto.IssueDate,
             dto.Description,
             dto.Lines,
-            TaxApplicability.Purchase);
+            TaxApplicability.Purchase,
+            dto.SourcePurchaseOrderId);
     }
 
     public Task<TradeDocumentDto> CreateSalesDocumentAsync(CreateSalesDocumentDto dto)
@@ -70,7 +71,8 @@ public class TradeDocumentService : ITradeDocumentService
             dto.IssueDate,
             dto.Description,
             dto.Lines,
-            TaxApplicability.Sales);
+            TaxApplicability.Sales,
+            null);
     }
 
     private async Task<TradeDocumentDto> CreateDocumentAsync(
@@ -84,7 +86,8 @@ public class TradeDocumentService : ITradeDocumentService
         DateTime? issueDate,
         string? description,
         List<CreateTradeDocumentLineDto> lines,
-        TaxApplicability taxApplicability)
+        TaxApplicability taxApplicability,
+        Guid? sourcePurchaseOrderId)
     {
         var party = await _customerRepository.GetByIdAsync(customerId);
         if (party == null)
@@ -115,6 +118,7 @@ public class TradeDocumentService : ITradeDocumentService
                 Status = InvoiceStatus.PendingWarehouse,
                 IssueDate = issueDate ?? DateTime.UtcNow,
                 Description = description,
+                SourcePurchaseOrderId = sourcePurchaseOrderId,
                 Lines = new List<InvoiceLine>()
             };
 

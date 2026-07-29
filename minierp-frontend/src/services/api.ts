@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { notifyViaBridge } from '../components/feedback/toastBridge';
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5227/api',
@@ -19,6 +20,8 @@ api.interceptors.response.use(
       localStorage.removeItem('token');
       localStorage.removeItem('user');
       window.location.href = '/';
+    } else if (!error.response && !axios.isCancel(error)) {
+      notifyViaBridge('Sunucuya ulaşılamadı. Bağlantınızı kontrol edin.');
     }
     return Promise.reject(error);
   }

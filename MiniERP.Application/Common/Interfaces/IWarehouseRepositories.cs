@@ -17,6 +17,10 @@ public interface IProductStockRepository
 {
     Task<ProductStock?> GetAsync(Guid productId, Guid warehouseId);
     Task<IReadOnlyList<ProductStock>> GetByProductAsync(Guid productId);
+
+    /// <summary>Stok değerleme için tüm bakiyeler (ürün + depo dahil).</summary>
+    Task<IReadOnlyList<ProductStock>> GetAllAsync();
+
     Task AddAsync(ProductStock stock);
     Task<int> SumQuantityAsync(Guid productId);
 }

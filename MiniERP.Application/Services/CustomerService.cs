@@ -9,11 +9,22 @@ namespace MiniERP.Application.Services;
 public class CustomerService : ICustomerService
 {
     private readonly ICustomerRepository _repository;
+    private readonly IInvoiceRepository _invoiceRepository;
+    private readonly IPaymentRepository _paymentRepository;
 
-    public CustomerService(ICustomerRepository repository)
+    public CustomerService(
+        ICustomerRepository repository,
+        IInvoiceRepository invoiceRepository,
+        IPaymentRepository paymentRepository)
     {
         _repository = repository;
+        _invoiceRepository = invoiceRepository;
+        _paymentRepository = paymentRepository;
     }
+
+    private async Task<bool> HasTransactionsAsync(Guid customerId) =>
+        await _invoiceRepository.AnyForCustomerAsync(customerId) ||
+        (await _paymentRepository.GetByCustomerAsync(customerId)).Count > 0;
 
     public async Task<IEnumerable<CustomerDto>> GetAllAsync()
     {
@@ -62,6 +73,13 @@ public class CustomerService : ICustomerService
         var customer = await _repository.GetByIdAsync(id);
         if (customer == null) throw new NotFoundException("Cari bulunamadı.");
 
+        // Tür değişimi geçmiş belgelerin borç/alacak yönünü ters çevirir; bakiye ve
+        // ekstre hatalı çıkar. Hareketi olan cari sadece müşteri↔tedarikçi dışı
+        // alanlarda güncellenebilir.
+        if (customer.Type != dto.Type && await HasTransactionsAsync(id))
+            throw new BusinessRuleException(
+                "Hareket görmüş carinin türü değiştirilemez. Yeni bir cari kartı açın.");
+
         customer.Name = dto.Name;
         customer.TaxNumber = dto.TaxNumber;
         customer.Phone = dto.Phone;
@@ -76,6 +94,10 @@ public class CustomerService : ICustomerService
     {
         var customer = await _repository.GetByIdAsync(id);
         if (customer == null) throw new NotFoundException("Cari bulunamadı.");
+
+        if (await HasTransactionsAsync(id))
+            throw new BusinessRuleException(
+                "Belge veya tahsilat kaydı olan cari silinemez.");
 
         _repository.Delete(customer);
         await _repository.SaveChangesAsync();

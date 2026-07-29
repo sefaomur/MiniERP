@@ -1,34 +1,34 @@
 import { useState } from 'react';
 import { useInvoices } from '../hooks/useInvoices';
 import { useCreatePurchaseDocument } from '../hooks/usePurchaseDocuments';
-import { getErrorMessage } from '../services/api';
+import { useToast } from '../components/feedback';
 import { InvoiceType, type CreatePurchaseDocumentDto } from '../types';
 import { DocumentHistory } from '../components/DocumentHistory';
 import { TradeDocumentForm } from '../components/TradeDocumentForm';
+import { PageHeader } from '../components/PageHeader';
 
 export const Purchases = () => {
-  const { data: invoices = [], isLoading } = useInvoices();
+  const toast = useToast();
+  const { data: invoices = [], isLoading, isError } = useInvoices();
   const createMutation = useCreatePurchaseDocument();
   const [resetToken, setResetToken] = useState(0);
 
   const handleSubmit = (data: CreatePurchaseDocumentDto) => {
     createMutation.mutate(data, {
       onSuccess: () => {
-        alert('Satın alma belgesi başarıyla kaydedildi!');
+        toast.success('Satın alma belgesi başarıyla kaydedildi!');
         setResetToken(t => t + 1);
       },
-      onError: err => alert(getErrorMessage(err, 'Belge kaydedilirken hata oluştu!')),
+      onError: err => toast.apiError(err, 'Belge kaydedilirken hata oluştu!'),
     });
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Yükleniyor...</div>;
-
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-bold text-slate-800 mb-2">Satın Alma</h1>
-        <p className="text-slate-500">Tedarikçi faturasına birden fazla ürün ekleyip tek seferde kaydedin.</p>
-      </div>
+      <PageHeader
+        title="Satın Alma Belgeleri"
+        description="Tedarikçi faturasına birden fazla ürün ekleyip tek seferde kaydedin."
+      />
 
       <TradeDocumentForm
         mode="purchase"
@@ -41,6 +41,8 @@ export const Purchases = () => {
         invoices={invoices}
         type={InvoiceType.Purchase}
         title="Tüm Satın Alma Faturaları ve İrsaliyeler"
+        isLoading={isLoading}
+        isError={isError}
       />
     </div>
   );

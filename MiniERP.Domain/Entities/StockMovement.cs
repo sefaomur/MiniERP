@@ -24,6 +24,11 @@ public class StockMovement : BaseEntity, IMustHaveTenant
     public int Quantity { get; set; } // Adet
     public decimal UnitPrice { get; set; } // KDV hariç birim fiyat (Geçmişe dönük raporlama için çok önemli!)
 
+    /// <summary>Hareket anındaki birim maliyet. Girişte alış/üretim maliyeti, çıkışta hareketli ortalama (COGS).</summary>
+    public decimal UnitCost { get; set; }
+
+    public decimal CostTotal => Quantity * UnitCost;
+
     // 4. Vergilendirme (KDV hariç UnitPrice üzerinden hesaplanır)
     public decimal TaxAmount { get; set; } // Hesaplanan toplam vergi tutarı
     public decimal LineTotal { get; set; } // KDV dahil satır toplamı

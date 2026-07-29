@@ -24,4 +24,7 @@ public class ProductionOrderOperation : BaseEntity, IMustHaveTenant
 
     public ProductionOrderOperationStatus Status { get; set; } = ProductionOrderOperationStatus.Pending;
     public DateTime? CompletedAt { get; set; }
+
+    /// <summary>Optimistic concurrency token — eşzamanlı adım bildirimi ilerlemeyi kaybetmez.</summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
 }

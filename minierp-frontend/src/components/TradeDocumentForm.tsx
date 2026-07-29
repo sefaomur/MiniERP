@@ -4,6 +4,7 @@ import { useProducts } from '../hooks/useProducts';
 import { useCustomers } from '../hooks/useCustomers';
 import { useCustomerPrices } from '../hooks/useCustomerPrices';
 import { useTaxDefinitions } from '../hooks/useTaxDefinitions';
+import { useToast } from './feedback';
 import {
   DocumentKind,
   TaxApplicability,
@@ -35,7 +36,16 @@ const emptyLineForm = () => ({
   taxes: [] as SelectedTax[],
 });
 
+/** input[type=date] için yerel takvim günü (UTC kayması olmaz). */
+const localDateInputValue = (date = new Date()) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
 export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0 }: TradeDocumentFormProps) => {
+  const toast = useToast();
   const isPurchase = mode === 'purchase';
   const { data: products } = useProducts();
   const { data: customers } = useCustomers();
@@ -45,9 +55,10 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
   const [partyId, setPartyId] = useState('');
   const [documentKind, setDocumentKind] = useState(DocumentKind.Invoice);
   const [externalDocumentNumber, setExternalDocumentNumber] = useState('');
-  const [issueDate, setIssueDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [issueDate, setIssueDate] = useState(localDateInputValue);
   const [description, setDescription] = useState('');
   const [lineForm, setLineForm] = useState(emptyLineForm);
+  const [taxResetKey, setTaxResetKey] = useState(0);
   const [basket, setBasket] = useState<BasketLine[]>([]);
   const isWaybill = documentKind === DocumentKind.Waybill;
 
@@ -76,10 +87,11 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
     setPartyId('');
     setDocumentKind(DocumentKind.Invoice);
     setExternalDocumentNumber('');
-    setIssueDate(new Date().toISOString().slice(0, 10));
+    setIssueDate(localDateInputValue());
     setDescription('');
     setBasket([]);
     setLineForm(emptyLineForm());
+    setTaxResetKey(k => k + 1);
   }, [resetToken]);
 
   useEffect(() => {
@@ -106,13 +118,16 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
   const documentTaxTotal = documentTaxBreakdown.reduce((sum, t) => sum + t.amount, 0);
   const documentGrandTotal = documentSubTotal + documentTaxTotal;
 
-  const resetLineForm = () => setLineForm(emptyLineForm());
+  const resetLineForm = () => {
+    setLineForm(emptyLineForm());
+    setTaxResetKey(k => k + 1);
+  };
 
   const addToBasket = () => {
-    if (!finalProductId || !selectedProduct) return alert('Lütfen ürün seçiniz!');
-    if (lineForm.quantity < 1) return alert('Miktar en az 1 olmalıdır!');
+    if (!finalProductId || !selectedProduct) return toast.error('Lütfen ürün seçiniz!');
+    if (lineForm.quantity < 1) return toast.error('Miktar en az 1 olmalıdır!');
     if (basket.some(b => b.productId === finalProductId)) {
-      return alert('Bu ürün zaten sepette. Önce sepetten kaldırın veya miktarı düzenleyin.');
+      return toast.error('Bu ürün zaten sepette. Önce sepetten kaldırın veya miktarı düzenleyin.');
     }
 
     setBasket(prev => [...prev, {
@@ -134,7 +149,7 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
     setPartyId('');
     setDocumentKind(DocumentKind.Invoice);
     setExternalDocumentNumber('');
-    setIssueDate(new Date().toISOString().slice(0, 10));
+    setIssueDate(localDateInputValue());
     setDescription('');
     setBasket([]);
     resetLineForm();
@@ -142,13 +157,13 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!partyId) return alert(isPurchase ? 'Tedarikçi seçiniz!' : 'Müşteri seçiniz!');
+    if (!partyId) return toast.error(isPurchase ? 'Tedarikçi seçiniz!' : 'Müşteri seçiniz!');
     if (isPurchase && !externalDocumentNumber.trim()) {
-      return alert(isWaybill
+      return toast.error(isWaybill
         ? 'Tedarikçi irsaliye numarası zorunludur!'
         : 'Tedarikçi fatura numarası zorunludur!');
     }
-    if (basket.length === 0) return alert('Sepete en az bir ürün ekleyiniz!');
+    if (basket.length === 0) return toast.error('Sepete en az bir ürün ekleyiniz!');
 
     const lines = basket.map(b => ({
       productId: b.productId,
@@ -190,8 +205,8 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
           <h3 className="font-bold text-emerald-800 text-sm uppercase">Belge & Cari</h3>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Belge Türü</label>
-            <div className="flex gap-4 bg-white border border-slate-300 rounded-lg px-3 py-2">
+            <label className="field-label">Belge Türü</label>
+            <div className="flex gap-4 field-input py-2">
               <label className="flex items-center gap-2 text-sm cursor-pointer">
                 <input
                   type="radio"
@@ -214,11 +229,11 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              {isPurchase ? 'Tedarikçi' : 'Müşteri'} <span className="text-red-500">*</span>
+            <label className="field-label">
+              {isPurchase ? 'Tedarikçi' : 'Müşteri'} <span className="text-rose-500">*</span>
             </label>
             <select
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={partyId}
               onChange={e => setPartyId(e.target.value)}
             >
@@ -232,13 +247,13 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
 
           {isPurchase && (
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">
-                {isWaybill ? 'Tedarikçi İrsaliye No' : 'Tedarikçi Fatura No'} <span className="text-red-500">*</span>
+              <label className="field-label">
+                {isWaybill ? 'Tedarikçi İrsaliye No' : 'Tedarikçi Fatura No'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 maxLength={100}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                className="field-input"
                 value={externalDocumentNumber}
                 onChange={e => setExternalDocumentNumber(e.target.value)}
               />
@@ -246,20 +261,20 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
           )}
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Belge Tarihi</label>
+            <label className="field-label">Belge Tarihi</label>
             <input
               type="date"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={issueDate}
               onChange={e => setIssueDate(e.target.value)}
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Açıklama</label>
+            <label className="field-label">Açıklama</label>
             <input
               type="text"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={description}
               onChange={e => setDescription(e.target.value)}
             />
@@ -270,9 +285,9 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
         <div className="bg-sky-50 border border-sky-100 rounded-xl p-4 space-y-3">
           <h3 className="font-bold text-sky-800 text-sm uppercase">Ürün Bilgileri</h3>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Ürün</label>
+            <label className="field-label">Ürün</label>
             <select
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={lineForm.mainProductId}
               onChange={e => setLineForm({ ...lineForm, mainProductId: e.target.value, productId: '' })}
             >
@@ -285,7 +300,7 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
             <div>
               <label className="block text-xs font-bold text-blue-700 mb-1">Varyant Seçin</label>
               <select
-                className="w-full border border-blue-300 rounded-lg px-3 py-2 bg-white text-sm"
+                className="field-input border-blue-300 text-sm"
                 value={lineForm.productId}
                 onChange={e => setLineForm({ ...lineForm, productId: e.target.value })}
               >
@@ -307,6 +322,7 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
             applicability={isPurchase ? TaxApplicability.Purchase : TaxApplicability.Sales}
             selected={lineForm.taxes}
             onChange={taxes => setLineForm(prev => ({ ...prev, taxes }))}
+            resetKey={taxResetKey}
           />
         </div>
 
@@ -314,19 +330,19 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
         <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 space-y-3">
           <h3 className="font-bold text-blue-800 text-sm uppercase">Fiyat Bilgileri</h3>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Miktar (Adet)</label>
+            <label className="field-label">Miktar (Adet)</label>
             <input
               type="number" min="1"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={lineForm.quantity}
               onChange={e => setLineForm({ ...lineForm, quantity: parseInt(e.target.value) || 1 })}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Birim Fiyat (KDV hariç ₺)</label>
+            <label className="field-label">Birim Fiyat (KDV hariç ₺)</label>
             <input
               type="number" step="0.01" min="0"
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={lineForm.unitPrice}
               onChange={e => setLineForm({ ...lineForm, unitPrice: parseFloat(e.target.value) || 0 })}
             />
@@ -369,7 +385,7 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
           <button
             type="submit"
             disabled={isSubmitting || basket.length === 0}
-            className="w-full bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-lg font-bold transition disabled:opacity-50"
+            className="btn-primary w-full justify-center py-3 font-bold"
           >
             {isSubmitting ? 'Kaydediliyor...' : 'Belgeyi Kaydet'}
           </button>
@@ -377,10 +393,11 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
       </div>
 
       {/* Sepet */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="card overflow-hidden">
         <div className="px-5 py-3 bg-slate-50 border-b border-slate-200">
           <h3 className="font-bold text-slate-800">Eklenen Ürünler</h3>
         </div>
+        <div className="overflow-x-auto">
         <table className="w-full text-left text-sm text-slate-600">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
@@ -415,7 +432,7 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
                       <button
                         type="button"
                         onClick={() => removeFromBasket(line.id)}
-                        className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition"
+                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 transition"
                       >
                         <Trash2 size={16} />
                       </button>
@@ -426,6 +443,7 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
             )}
           </tbody>
         </table>
+        </div>
       </div>
     </form>
   );

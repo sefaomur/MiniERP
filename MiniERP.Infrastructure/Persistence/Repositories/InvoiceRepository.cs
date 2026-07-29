@@ -37,6 +37,25 @@ public class InvoiceRepository : IInvoiceRepository
                 .ThenInclude(l => l.Taxes)
             .FirstOrDefaultAsync(i => i.SourceWaybillId == waybillId);
 
+    public async Task<IReadOnlyList<Invoice>> GetByCustomerAsync(Guid customerId) =>
+        await _context.Invoices
+            .Where(i => i.CustomerId == customerId && i.DocumentKind == DocumentKind.Invoice)
+            .OrderBy(i => i.IssueDate)
+            .ToListAsync();
+
+    public async Task<IReadOnlyList<Invoice>> GetOpenByCustomerAsync(Guid customerId, InvoiceType type) =>
+        await _context.Invoices
+            .Where(i =>
+                i.CustomerId == customerId &&
+                i.DocumentKind == DocumentKind.Invoice &&
+                i.Type == type &&
+                i.Status != InvoiceStatus.Draft &&
+                i.Status != InvoiceStatus.PendingWarehouse &&
+                i.GrandTotal > i.PaidAmount)
+            .OrderBy(i => i.IssueDate)
+            .ThenBy(i => i.InvoiceNumber)
+            .ToListAsync();
+
     public async Task<bool> ExternalNumberExistsAsync(
         Guid customerId,
         string externalInvoiceNumber,
@@ -45,5 +64,8 @@ public class InvoiceRepository : IInvoiceRepository
             i.CustomerId == customerId &&
             i.ExternalInvoiceNumber == externalInvoiceNumber &&
             i.DocumentKind == documentKind);
+    public async Task<bool> AnyForCustomerAsync(Guid customerId) =>
+        await _context.Invoices.AnyAsync(i => i.CustomerId == customerId);
+
     public async Task<bool> SaveChangesAsync() => await _context.SaveChangesAsync() > 0;
 }

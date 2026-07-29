@@ -30,13 +30,20 @@ public class InventoryLotRepository : IInventoryLotRepository
                 l.LotNumber == normalized);
     }
 
-    public async Task<IReadOnlyList<InventoryLot>> GetAvailableFefoAsync(Guid productId, Guid warehouseId) =>
-        await _context.InventoryLots
-            .Where(l => l.ProductId == productId && l.WarehouseId == warehouseId && l.Quantity > 0)
+    public async Task<IReadOnlyList<InventoryLot>> GetAvailableFefoAsync(Guid productId, Guid warehouseId)
+    {
+        var today = DateTime.UtcNow.Date;
+        return await _context.InventoryLots
+            .Where(l =>
+                l.ProductId == productId &&
+                l.WarehouseId == warehouseId &&
+                l.Quantity > 0 &&
+                (l.ExpiryDate == null || l.ExpiryDate >= today))
             .OrderBy(l => l.ExpiryDate == null)
             .ThenBy(l => l.ExpiryDate)
             .ThenBy(l => l.CreatedAt)
             .ToListAsync();
+    }
 
     public async Task AddAsync(InventoryLot lot) =>
         await _context.InventoryLots.AddAsync(lot);

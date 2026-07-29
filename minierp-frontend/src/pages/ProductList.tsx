@@ -5,10 +5,14 @@ import { useCategories } from '../hooks/useCategories';
 import { useProductAttributes } from '../hooks/useProductAttributes';
 import { Plus, Trash2, Edit, ChevronDown, ChevronRight, Layers, ListTree, Package } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
 import { BomModal } from '../components/BomModal';
 import { ProductLotsModal } from '../components/ProductLotsModal';
-import { getErrorMessage } from '../services/api';
-import { Roles, getStoredUser } from '../auth/roles';
+import { useToast, useConfirm } from '../components/feedback';
+import { can } from '../auth/permissions';
 import { ProductType, type Product, type ProductAttributeValueDto } from '../types';
 
 const productTypeLabel = (t: ProductType) => {
@@ -21,24 +25,25 @@ const productTypeLabel = (t: ProductType) => {
   }
 };
 
-const productTypeBadge = (t: ProductType) => {
-  const map: Record<ProductType, string> = {
-    [ProductType.RawMaterial]: 'bg-orange-50 text-orange-700',
-    [ProductType.SemiFinished]: 'bg-violet-50 text-violet-700',
-    [ProductType.Finished]: 'bg-emerald-50 text-emerald-700',
-    [ProductType.Consumable]: 'bg-slate-100 text-slate-600',
-  };
-  return map[t] ?? 'bg-slate-100 text-slate-600';
+const productTypeTone = (t: ProductType): 'amber' | 'violet' | 'emerald' | 'slate' => {
+  switch (t) {
+    case ProductType.RawMaterial: return 'amber';
+    case ProductType.SemiFinished: return 'violet';
+    case ProductType.Finished: return 'emerald';
+    default: return 'slate';
+  }
 };
 
 const canHaveBom = (t: ProductType) =>
   t === ProductType.SemiFinished || t === ProductType.Finished;
 
 export const ProductList = () => {
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data: products, isLoading, isError } = useProducts();
   const { data: categories } = useCategories();
   const { data: availableAttributes } = useProductAttributes();
-  const isAdmin = getStoredUser()?.role === Roles.Admin;
+  const isAdmin = can('productWrite');
 
   const deleteMutation = useDeleteProduct();
   const createMutation = useCreateProduct();
@@ -102,12 +107,17 @@ export const ProductList = () => {
     });
   };
 
-  const handleDelete = (id: string, name: string) => {
-    if (window.confirm(`${name} adlı ürünü silmek istediğinize emin misiniz?`)) {
-      deleteMutation.mutate(id, {
-        onError: (error) => alert(getErrorMessage(error, 'Ürün silinirken bir hata oluştu.')),
-      });
-    }
+  const handleDelete = async (id: string, name: string) => {
+    const ok = await confirm({
+      title: 'Ürünü sil',
+      message: `${name} adlı ürünü silmek istediğinize emin misiniz?`,
+      confirmLabel: 'Sil',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    deleteMutation.mutate(id, {
+      onError: (error) => toast.apiError(error, 'Ürün silinirken bir hata oluştu.'),
+    });
   };
 
   const handleEdit = (product: Product) => {
@@ -128,7 +138,7 @@ export const ProductList = () => {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formData.categoryId) return alert("Lütfen bir kategori seçiniz!");
+    if (!formData.categoryId) return toast.error("Lütfen bir kategori seçiniz!");
 
     // 🌟 Otomatik SKU Üretici (Boş bırakıldıysa)
     let finalSku = formData.sku.trim();
@@ -151,7 +161,7 @@ export const ProductList = () => {
         { id: editingId, data: dataToSend },
         {
           onSuccess: () => handleCloseModal(),
-          onError: () => alert("Güncelleme sırasında bir hata oluştu! Lütfen verileri kontrol edin.")
+          onError: () => toast.error("Güncelleme sırasında bir hata oluştu! Lütfen verileri kontrol edin.")
         }
       );
     } else {
@@ -174,191 +184,246 @@ export const ProductList = () => {
     setFormData({ ...formData, attributes: newAttrs });
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Ürünler yükleniyor...</div>;
-  if (isError) return <div className="text-xl text-red-500">Ürünler yüklenirken hata oluştu!</div>;
+  const productActions = (product: Product, parentName?: string) => (
+    <div className="flex justify-end gap-1">
+      {product.trackLots && (
+        <button
+          type="button"
+          title="Partiler"
+          onClick={() => setLotsProduct(product)}
+          className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
+        >
+          <Package size={16} />
+        </button>
+      )}
+      {isAdmin && canHaveBom(product.productType) && (
+        <button
+          type="button"
+          title="Reçete"
+          onClick={() => setBomProduct(product)}
+          className="rounded-lg p-1.5 text-violet-600 hover:bg-violet-50"
+        >
+          <ListTree size={16} />
+        </button>
+      )}
+      {isAdmin && (
+        <>
+          <button
+            type="button"
+            onClick={() => handleEdit(product)}
+            className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+            aria-label="Düzenle"
+          >
+            <Edit size={16} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDelete(product.id, parentName ? `${parentName} (Varyant)` : product.name)}
+            className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+            aria-label="Sil"
+          >
+            <Trash2 size={16} />
+          </button>
+        </>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold text-slate-800">Stok Yönetimi</h1>
-        {isAdmin && (
-          <button
-            onClick={() => { handleCloseModal(); setIsModalOpen(true); }}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition shadow-sm"
-          >
-            <Plus size={20} /> Yeni Ürün Ekle
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Stok Yönetimi"
+        description="Ürün kartları, varyantlar, reçeteler ve depo bazlı stok bakiyeleri."
+        actions={
+          isAdmin && (
+            <button
+              type="button"
+              onClick={() => { handleCloseModal(); setIsModalOpen(true); }}
+              className="btn-primary"
+            >
+              <Plus size={18} /> Yeni Ürün Ekle
+            </button>
+          )
+        }
+      />
 
-      <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-left text-sm text-slate-600">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-            <tr>
-              <th className="p-4 w-10"></th> {/* Açma/Kapama oku için */}
-              <th className="p-4 font-semibold">SKU</th>
-              <th className="p-4 font-semibold">Ürün Adı</th>
-              <th className="p-4 font-semibold">Tür</th>
-              <th className="p-4 font-semibold">Kategori</th>
-              <th className="p-4 font-semibold">Fiyat</th>
-              <th className="p-4 font-semibold">Mevcut Stok</th>
-              <th className="p-4 font-semibold text-right">İşlemler</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {products?.length === 0 ? (
-              <tr><td colSpan={8} className="p-8 text-center text-slate-500">Sistemde kayıtlı ürün yok.</td></tr>
-            ) : (
-              products?.map((product) => {
-                const isExpanded = !!expandedProductIds[product.id];
-                const hasVariants = product.variants && product.variants.length > 0;
-
-                return (
-                  <React.Fragment key={product.id}>
-                    {/* ANA ÜRÜN SATIRI */}
-                    <tr className="hover:bg-slate-50 transition font-medium text-slate-900">
-                      <td className="p-4 text-center align-middle">
-                        {hasVariants && (
-                          <button onClick={() => toggleExpand(product.id)} className="text-slate-500 hover:text-slate-800 transition">
-                            {isExpanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
-                          </button>
-                        )}
+      <DataTable
+        isLoading={isLoading}
+        isError={isError}
+        errorText="Ürünler yüklenirken hata oluştu."
+        emptyText="Sistemde kayıtlı ürün yok."
+        searchPlaceholder="SKU veya ürün adı ara…"
+        rows={products ?? []}
+        rowKey={p => p.id}
+        isRowExpanded={p => !!expandedProductIds[p.id]}
+        renderExpanded={product => {
+          const variants = product.variants ?? [];
+          if (variants.length === 0) return null;
+          return (
+            <div className="overflow-hidden rounded-xl border border-slate-200 border-l-4 border-l-brand-500 bg-white">
+              <table className="w-full text-left text-xs text-slate-600">
+                <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                  <tr>
+                    <th className="p-3 pl-4 font-semibold">Varyant SKU</th>
+                    <th className="p-3 font-semibold">Varyant</th>
+                    <th className="p-3 font-semibold">Tür</th>
+                    <th className="p-3 font-semibold">Özellikler</th>
+                    <th className="p-3 font-semibold">Fiyat</th>
+                    <th className="p-3 font-semibold">Stok</th>
+                    <th className="p-3 pr-4 text-right font-semibold">İşlemler</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {variants.map(variant => (
+                    <tr key={variant.id} className="hover:bg-slate-50/80">
+                      <td className="p-3 pl-4 font-mono text-slate-700">{variant.sku}</td>
+                      <td className="p-3 font-medium text-slate-900">{variant.name}</td>
+                      <td className="p-3">
+                        <StatusBadge tone={productTypeTone(variant.productType)}>
+                          {productTypeLabel(variant.productType)}
+                        </StatusBadge>
                       </td>
-                      <td className="p-4 align-middle">{product.sku || '-'}</td>
-                      <td className="p-4 align-middle">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {product.name}
-                          {hasVariants && (
-                            <span className="bg-blue-50 text-blue-600 text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
-                              <Layers size={10} /> {product.variants.length} Varyant
-                            </span>
-                          )}
-                          {product.trackLots && (
-                            <span className="bg-amber-50 text-amber-700 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
-                              Parti
-                            </span>
-                          )}
+                      <td className="p-3">
+                        <div className="flex flex-wrap gap-1">
+                          {variant.attributes?.map((attr, idx) => (
+                            <StatusBadge key={idx} tone="blue">
+                              {attr.attributeName}: {attr.value}
+                            </StatusBadge>
+                          ))}
                         </div>
                       </td>
-                      <td className="p-4 align-middle">
-                        <span className={`px-2 py-1 rounded-md text-xs font-semibold ${productTypeBadge(product.productType)}`}>
-                          {productTypeLabel(product.productType)}
+                      <td className="p-3 font-semibold text-emerald-600">
+                        ₺{variant.price.toLocaleString('tr-TR')}
+                      </td>
+                      <td className="p-3">
+                        <span className={variant.currentStock <= variant.criticalStockLevel ? 'font-bold text-rose-500' : ''}>
+                          {variant.currentStock}
                         </span>
                       </td>
-                      <td className="p-4 align-middle"><span className="bg-slate-100 text-slate-700 px-2 py-1 rounded-md text-xs">{product.categoryName}</span></td>
-                      <td className="p-4 align-middle text-slate-600">
-                        {hasVariants ? "Varyantlı Fiyat" : `₺${product.price.toLocaleString('tr-TR')}`}
-                      </td>
-                      <td className="p-4 align-middle">
-                        {hasVariants ? (
-                          <span className="text-slate-500 font-normal">Toplam: {product.variants.reduce((acc, v) => acc + v.currentStock, 0)}</span>
-                        ) : (
-                          <span className={product.currentStock <= product.criticalStockLevel ? 'text-red-500 font-bold' : 'text-slate-700'}>
-                            {product.currentStock}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-4 align-middle">
-                        <div className="flex justify-end gap-2">
-                          {!hasVariants && product.trackLots && (
-                            <button
-                              title="Partiler"
-                              onClick={() => setLotsProduct(product)}
-                              className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition"
-                            >
-                              <Package size={18} />
-                            </button>
-                          )}
-                          {!hasVariants && isAdmin && canHaveBom(product.productType) && (
-                            <button
-                              title="Reçete"
-                              onClick={() => setBomProduct(product)}
-                              className="p-2 text-violet-600 hover:bg-violet-50 rounded-lg transition"
-                            >
-                              <ListTree size={18} />
-                            </button>
-                          )}
-                          {isAdmin && (
-                            <>
-                              <button onClick={() => handleEdit(product)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition"><Edit size={18} /></button>
-                              <button onClick={() => handleDelete(product.id, product.name)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"><Trash2 size={18} /></button>
-                            </>
-                          )}
-                        </div>
-                      </td>
+                      <td className="p-3 pr-4 text-right">{productActions(variant, product.name)}</td>
                     </tr>
-
-                    {/* 🌟 YENİ: AŞAĞI DOĞRU GENİŞLEYEN ALT VARYANTLAR LİSTESİ */}
-                    {hasVariants && isExpanded && (
-                      <tr>
-                        <td colSpan={8} className="bg-slate-50/50 p-4 border-l-4 border-blue-500">
-                          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-inner">
-                            <table className="w-full text-left text-xs text-slate-600">
-                              <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
-                                <tr>
-                                  <th className="p-3 pl-6">Varyant SKU</th>
-                                  <th className="p-3">Varyant</th>
-                                  <th className="p-3">Tür</th>
-                                  <th className="p-3">Seçenek Özellikleri</th>
-                                  <th className="p-3">Fiyat</th>
-                                  <th className="p-3">Mevcut Stok</th>
-                                  <th className="p-3 text-right pr-6">İşlemler</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {product.variants.map((variant) => (
-                                  <tr key={variant.id} className="hover:bg-slate-50/80 transition">
-                                    <td className="p-3 pl-6 font-mono font-medium text-slate-700">{variant.sku}</td>
-                                    <td className="p-3 font-medium text-slate-900">{variant.name}</td>
-                                    <td className="p-3">
-                                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${productTypeBadge(variant.productType)}`}>
-                                        {productTypeLabel(variant.productType)}
-                                      </span>
-                                    </td>
-                                    <td className="p-3">
-                                      <div className="flex gap-1 flex-wrap">
-                                        {variant.attributes?.map((attr, idx) => (
-                                          <span key={idx} className="bg-blue-50 text-blue-700 border border-blue-100 px-2 py-0.5 rounded text-[10px] font-semibold">
-                                            {attr.attributeName}: {attr.value}
-                                          </span>
-                                        ))}
-                                      </div>
-                                    </td>
-                                    <td className="p-3 font-semibold text-green-600">₺{variant.price.toLocaleString('tr-TR')}</td>
-                                    <td className="p-3">
-                                      <span className={variant.currentStock <= variant.criticalStockLevel ? 'text-red-500 font-bold' : 'text-slate-600'}>
-                                        {variant.currentStock}
-                                      </span>
-                                    </td>
-                                    <td className="p-3 text-right pr-6 space-x-1">
-                                      {variant.trackLots && (
-                                        <button title="Partiler" onClick={() => setLotsProduct(variant)} className="p-1 text-amber-600 hover:bg-amber-50 rounded transition"><Package size={14} /></button>
-                                      )}
-                                      {isAdmin && canHaveBom(variant.productType) && (
-                                        <button title="Reçete" onClick={() => setBomProduct(variant)} className="p-1 text-violet-600 hover:bg-violet-50 rounded transition"><ListTree size={14} /></button>
-                                      )}
-                                      {isAdmin && (
-                                        <>
-                                          <button onClick={() => handleEdit(variant)} className="p-1 text-blue-600 hover:bg-blue-50 rounded transition"><Edit size={14} /></button>
-                                          <button onClick={() => handleDelete(variant.id, `${product.name} (Varyant)`)} className="p-1 text-red-600 hover:bg-red-50 rounded transition"><Trash2 size={14} /></button>
-                                        </>
-                                      )}
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </React.Fragment>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }}
+        columns={[
+          {
+            id: 'expand',
+            header: '',
+            className: 'w-10',
+            cell: product => {
+              const hasVariants = (product.variants?.length ?? 0) > 0;
+              if (!hasVariants) return null;
+              const open = !!expandedProductIds[product.id];
+              return (
+                <button
+                  type="button"
+                  onClick={() => toggleExpand(product.id)}
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                  aria-label={open ? 'Daralt' : 'Genişlet'}
+                >
+                  {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </button>
+              );
+            },
+          },
+          {
+            id: 'sku',
+            header: 'SKU',
+            searchValue: p => p.sku,
+            cell: p => <span className="font-mono text-slate-700">{p.sku || '—'}</span>,
+          },
+          {
+            id: 'name',
+            header: 'Ürün Adı',
+            searchValue: p => p.name,
+            cell: product => {
+              const hasVariants = (product.variants?.length ?? 0) > 0;
+              return (
+                <div className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
+                  {product.name}
+                  {hasVariants && (
+                    <StatusBadge tone="blue">
+                      <Layers size={10} className="mr-0.5" /> {product.variants.length} Varyant
+                    </StatusBadge>
+                  )}
+                  {product.trackLots && <StatusBadge tone="amber">Parti</StatusBadge>}
+                </div>
+              );
+            },
+          },
+          {
+            id: 'type',
+            header: 'Tür',
+            searchValue: p => productTypeLabel(p.productType),
+            cell: p => (
+              <StatusBadge tone={productTypeTone(p.productType)}>
+                {productTypeLabel(p.productType)}
+              </StatusBadge>
+            ),
+          },
+          {
+            id: 'category',
+            header: 'Kategori',
+            searchValue: p => p.categoryName,
+            cell: p => <StatusBadge>{p.categoryName}</StatusBadge>,
+          },
+          {
+            id: 'price',
+            header: 'Fiyat',
+            cell: p =>
+              (p.variants?.length ?? 0) > 0
+                ? <span className="text-slate-500">Varyantlı</span>
+                : `₺${p.price.toLocaleString('tr-TR')}`,
+          },
+          {
+            id: 'stock',
+            header: 'Stok',
+            cell: p => {
+              if ((p.variants?.length ?? 0) > 0) {
+                const total = p.variants.reduce((acc, v) => acc + v.currentStock, 0);
+                return <span className="text-slate-500">Toplam: {total}</span>;
+              }
+              return (
+                <span className={p.currentStock <= p.criticalStockLevel ? 'font-bold text-rose-500' : 'text-slate-700'}>
+                  {p.currentStock}
+                </span>
+              );
+            },
+          },
+          {
+            id: 'actions',
+            header: 'İşlemler',
+            className: 'text-right',
+            cell: product => {
+              const hasVariants = (product.variants?.length ?? 0) > 0;
+              if (hasVariants) {
+                return isAdmin ? (
+                  <div className="flex justify-end gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleEdit(product)}
+                      className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                    >
+                      <Edit size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(product.id, product.name)}
+                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ) : null;
+              }
+              return productActions(product);
+            },
+          },
+        ]}
+      />
 
       {/* ÜRÜN EKLEME / DÜZENLEME MODALI */}
       <Modal isOpen={isModalOpen} onClose={handleCloseModal} title={editingId ? "Ürünü Düzenle" : "Yeni Ürün Ekle"}>
@@ -367,9 +432,9 @@ export const ProductList = () => {
           {/* 🌟 YENİ: ANA ÜRÜN MÜ VARYANT MI SEÇİM ALANI */}
           {!editingId && (
             <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
-              <label className="block text-xs font-bold text-slate-700 mb-1">Ürün</label>
+              <label className="field-label text-xs">Ürün</label>
               <select
-                className="w-full border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+                className="field-input py-1.5 text-sm"
                 value={formData.parentProductId || ""}
                 onChange={(e) => handleParentChange(e.target.value)}
               >
@@ -382,12 +447,12 @@ export const ProductList = () => {
           )}
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
+            <label className="field-label">
               {formData.parentProductId ? "Varyant Tanımı" : "Ürün Adı / Çatı Adı"}
             </label>
             <input
               type="text" required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="field-input"
               value={formData.name}
               onChange={(e) => setFormData({ ...formData, name: e.target.value })}
             />
@@ -395,18 +460,18 @@ export const ProductList = () => {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Stok Kodu (SKU)</label>
+              <label className="field-label">Stok Kodu (SKU)</label>
               <input type="text" placeholder="Opsiyonel (Boşsa oto-üretilir)"
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="field-input"
                 value={formData.sku} onChange={(e) => setFormData({ ...formData, sku: e.target.value })}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Ürün Türü</label>
+              <label className="field-label">Ürün Türü</label>
               <select
                 required
                 disabled={!!formData.parentProductId}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white disabled:bg-slate-100"
+                className="field-input disabled:bg-slate-100"
                 value={formData.productType}
                 onChange={(e) => setFormData({ ...formData, productType: parseInt(e.target.value) })}
               >
@@ -419,11 +484,11 @@ export const ProductList = () => {
           </div>
 
           <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Kategori</label>
+              <label className="field-label">Kategori</label>
               <select
                 required
                 disabled={!!formData.parentProductId}
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                className="field-input disabled:bg-slate-100 disabled:text-slate-500"
                 value={formData.categoryId}
                 onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
               >
@@ -436,13 +501,13 @@ export const ProductList = () => {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Fiyat (₺)</label>
-              <input type="number" step="0.01" min="0" required className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <label className="field-label">Fiyat (₺)</label>
+              <input type="number" step="0.01" min="0" required className="field-input"
                 value={formData.price} onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) })} />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Kritik Stok Seviyesi</label>
-              <input type="number" min="0" required className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              <label className="field-label">Kritik Stok Seviyesi</label>
+              <input type="number" min="0" required className="field-input"
                 value={formData.criticalStockLevel} onChange={(e) => setFormData({ ...formData, criticalStockLevel: parseInt(e.target.value) })} />
             </div>
           </div>
@@ -477,7 +542,7 @@ export const ProductList = () => {
                 <div key={index} className="flex gap-2">
                   <select
                     required
-                    className="flex-1 border border-slate-300 rounded-lg px-2 py-1 text-sm bg-white"
+                    className="field-input flex-1 py-1 text-sm"
                     value={attr.attributeId}
                     onChange={(e) => handleAttributeChange(index, 'attributeId', e.target.value)}
                   >
@@ -486,10 +551,10 @@ export const ProductList = () => {
                   </select>
                   <input
                     type="text" required placeholder="Değer"
-                    className="flex-1 border border-slate-300 rounded-lg px-2 py-1 text-sm"
+                    className="field-input flex-1 py-1 text-sm"
                     value={attr.value} onChange={(e) => handleAttributeChange(index, 'value', e.target.value)}
                   />
-                  <button type="button" onClick={() => removeAttributeRow(index)} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition">
+                  <button type="button" onClick={() => removeAttributeRow(index)} className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 transition">
                     <Trash2 size={16} />
                   </button>
                 </div>
@@ -497,12 +562,11 @@ export const ProductList = () => {
             </div>
           </div>
 
-          <div className="pt-4 flex justify-end space-x-3 border-t border-slate-100 mt-6">
-            <button type="button" onClick={handleCloseModal} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg transition">İptal</button>
-            <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition disabled:opacity-50">
-              {editingId ? 'Güncelle' : 'Kaydet'}
-            </button>
-          </div>
+          <ModalFormFooter
+            onCancel={handleCloseModal}
+            submitLabel={editingId ? 'Güncelle' : 'Kaydet'}
+            isSubmitting={createMutation.isPending || updateMutation.isPending}
+          />
         </form>
       </Modal>
 

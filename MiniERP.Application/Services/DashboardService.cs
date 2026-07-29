@@ -10,15 +10,21 @@ public class DashboardService : IDashboardService
     private readonly IProductRepository _productRepository;
     private readonly ICustomerRepository _customerRepository;
     private readonly IStockMovementRepository _stockMovementRepository;
+    private readonly IInvoiceRepository _invoiceRepository;
+    private readonly IProductStockRepository _stockRepository;
 
     public DashboardService(
         IProductRepository productRepository,
         ICustomerRepository customerRepository,
-        IStockMovementRepository stockMovementRepository)
+        IStockMovementRepository stockMovementRepository,
+        IInvoiceRepository invoiceRepository,
+        IProductStockRepository stockRepository)
     {
         _productRepository = productRepository;
         _customerRepository = customerRepository;
         _stockMovementRepository = stockMovementRepository;
+        _invoiceRepository = invoiceRepository;
+        _stockRepository = stockRepository;
     }
 
     public async Task<DashboardKpiDto> GetKpisAsync()
@@ -30,21 +36,36 @@ public class DashboardService : IDashboardService
         var mainProducts = allProducts.Where(p => p.ParentProductId == null).ToList();
         var variants = allProducts.Where(p => p.ParentProductId != null).ToList();
 
-        var totalStockValue = mainProducts.Sum(main =>
-        {
-            var productVariants = variants.Where(v => v.ParentProductId == main.Id).ToList();
-            if (productVariants.Count > 0)
-                return productVariants.Sum(v => v.Price * v.CurrentStock);
+        // Stok değeri maliyetten hesaplanır; satış fiyatı ayrıca potansiyel hasılat olarak verilir.
+        var balances = await _stockRepository.GetAllAsync();
+        var totalStockValue = balances.Sum(s => s.Quantity * s.AverageCost);
 
-            return main.Price * main.CurrentStock;
-        });
+        var priceById = allProducts.ToDictionary(p => p.Id, p => p.Price);
+        var totalStockSalesValue = balances.Sum(s =>
+            s.Quantity * (priceById.TryGetValue(s.ProductId, out var price) ? price : 0m));
+
+        var openInvoices = (await _invoiceRepository.GetAllAsync())
+            .Where(i =>
+                i.DocumentKind == DocumentKind.Invoice &&
+                i.Status != InvoiceStatus.Draft &&
+                i.Status != InvoiceStatus.PendingWarehouse &&
+                i.RemainingAmount > 0)
+            .ToList();
+
+        var receivables = openInvoices.Where(i => i.Type == InvoiceType.Sales).ToList();
+        var payables = openInvoices.Where(i => i.Type == InvoiceType.Purchase).ToList();
 
         return new DashboardKpiDto
         {
             TotalProducts = mainProducts.Count,
             TotalStockValue = totalStockValue,
+            TotalStockSalesValue = totalStockSalesValue,
             TotalCustomers = customers.Count(c => c.Type == CustomerType.Customer),
-            TotalSuppliers = customers.Count(c => c.Type == CustomerType.Supplier)
+            TotalSuppliers = customers.Count(c => c.Type == CustomerType.Supplier),
+            TotalReceivables = receivables.Sum(i => i.RemainingAmount),
+            TotalPayables = payables.Sum(i => i.RemainingAmount),
+            OpenReceivableCount = receivables.Count,
+            OpenPayableCount = payables.Count
         };
     }
 

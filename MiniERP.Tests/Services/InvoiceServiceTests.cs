@@ -19,6 +19,7 @@ public class InvoiceServiceTests
     private readonly Mock<IAuditService> _audit = new();
     private readonly Mock<IWarehouseService> _warehouses = new();
     private readonly Mock<ISalesOrderRepository> _salesOrderRepo = new();
+    private readonly Mock<IPurchaseOrderRepository> _purchaseOrderRepo = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
     private InvoiceService CreateService()
@@ -56,6 +57,8 @@ public class InvoiceServiceTests
             .ReturnsAsync(Guid.Parse("11111111-1111-1111-1111-111111111111"));
         _salesOrderRepo.Setup(r => r.GetByFulfilledInvoiceIdAsync(It.IsAny<Guid>()))
             .ReturnsAsync((SalesOrder?)null);
+        _purchaseOrderRepo.Setup(r => r.GetByIdAsync(It.IsAny<Guid>()))
+            .ReturnsAsync((PurchaseOrder?)null);
         _invoiceRepo.Setup(r => r.ExternalNumberExistsAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DocumentKind>()))
             .ReturnsAsync(false);
 
@@ -68,6 +71,7 @@ public class InvoiceServiceTests
             _audit.Object,
             _warehouses.Object,
             _salesOrderRepo.Object,
+            _purchaseOrderRepo.Object,
             _unitOfWork.Object);
     }
 
@@ -249,6 +253,22 @@ public class InvoiceServiceTests
         var service = CreateService();
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             service.UpdateStatusAsync(invoiceId, new UpdateInvoiceStatusDto { Status = InvoiceStatus.Paid }));
+    }
+
+    [Fact]
+    public async Task UpdateStatusAsync_CannotRevertIssuedToPendingWarehouse()
+    {
+        var invoiceId = Guid.NewGuid();
+        _invoiceRepo.Setup(r => r.GetByIdAsync(invoiceId)).ReturnsAsync(new Invoice
+        {
+            Id = invoiceId,
+            DocumentKind = DocumentKind.Invoice,
+            Status = InvoiceStatus.Issued
+        });
+
+        var service = CreateService();
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            service.UpdateStatusAsync(invoiceId, new UpdateInvoiceStatusDto { Status = InvoiceStatus.PendingWarehouse }));
     }
 
     [Fact]

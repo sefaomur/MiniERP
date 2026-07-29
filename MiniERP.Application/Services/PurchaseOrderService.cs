@@ -102,17 +102,28 @@ public class PurchaseOrderService : IPurchaseOrderService
             ? await _warehouseService.ResolveWarehouseIdAsync(dto.WarehouseId)
             : null;
 
-        _orderRepository.RemoveLines(order.Lines.ToList());
-        order.Lines.Clear();
-        await _unitOfWork.SaveChangesAsync();
-
-        foreach (var line in lines)
+        await _unitOfWork.BeginTransactionAsync();
+        try
         {
-            line.PurchaseOrderId = order.Id;
-            order.Lines.Add(line);
+            _orderRepository.RemoveLines(order.Lines.ToList());
+            order.Lines.Clear();
+            await _unitOfWork.SaveChangesAsync();
+
+            foreach (var line in lines)
+            {
+                line.PurchaseOrderId = order.Id;
+                order.Lines.Add(line);
+            }
+
+            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.CommitTransactionAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync();
+            throw;
         }
 
-        await _unitOfWork.SaveChangesAsync();
         return await GetByIdAsync(order.Id)
             ?? throw new NotFoundException("Sipariş güncellenemedi.");
     }
@@ -202,41 +213,52 @@ public class PurchaseOrderService : IPurchaseOrderService
             ? $"{order.OrderNumber}-R{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"
             : dto.ExternalDocumentNumber.Trim();
 
-        var document = await _tradeDocumentService.CreatePurchaseDocumentAsync(new CreatePurchaseDocumentDto
+        await _unitOfWork.BeginTransactionAsync();
+        try
         {
-            SupplierId = order.SupplierId,
-            DocumentKind = DocumentKind.Waybill,
-            ExternalDocumentNumber = external,
-            IssueDate = DateTime.UtcNow,
-            Description = string.IsNullOrWhiteSpace(dto.Description)
-                ? (string.IsNullOrWhiteSpace(order.Description)
-                    ? $"PO {order.OrderNumber} mal kabul"
-                    : $"PO {order.OrderNumber}: {order.Description}")
-                : dto.Description,
-            Lines = receivePlan.Select(x => new CreateTradeDocumentLineDto
+            var document = await _tradeDocumentService.CreatePurchaseDocumentAsync(new CreatePurchaseDocumentDto
             {
-                ProductId = x.Line.ProductId,
-                Quantity = x.Qty,
-                UnitPrice = x.Line.UnitPrice,
-                Taxes = []
-            }).ToList()
-        });
+                SupplierId = order.SupplierId,
+                DocumentKind = DocumentKind.Waybill,
+                ExternalDocumentNumber = external,
+                IssueDate = DateTime.UtcNow,
+                Description = string.IsNullOrWhiteSpace(dto.Description)
+                    ? (string.IsNullOrWhiteSpace(order.Description)
+                        ? $"PO {order.OrderNumber} mal kabul"
+                        : $"PO {order.OrderNumber}: {order.Description}")
+                    : dto.Description,
+                SourcePurchaseOrderId = order.Id,
+                Lines = receivePlan.Select(x => new CreateTradeDocumentLineDto
+                {
+                    ProductId = x.Line.ProductId,
+                    Quantity = x.Qty,
+                    UnitPrice = x.Line.UnitPrice,
+                    Taxes = []
+                }).ToList()
+            });
 
-        foreach (var item in receivePlan)
-            item.Line.ReceivedQuantity += item.Qty;
+            foreach (var item in receivePlan)
+                item.Line.ReceivedQuantity += item.Qty;
 
-        order.LastReceivedInvoiceId = document.InvoiceId;
-        order.Status = order.Lines.All(l => l.ReceivedQuantity >= l.Quantity)
-            ? PurchaseOrderStatus.Received
-            : PurchaseOrderStatus.PartiallyReceived;
+            order.LastReceivedInvoiceId = document.InvoiceId;
+            order.Status = order.Lines.All(l => l.ReceivedQuantity >= l.Quantity)
+                ? PurchaseOrderStatus.Received
+                : PurchaseOrderStatus.PartiallyReceived;
 
-        await _auditService.LogAsync(
-            AuditActions.Received,
-            AuditEntityTypes.PurchaseOrder,
-            order.Id,
-            order.OrderNumber,
-            $"Mal kabul → {document.InvoiceNumber} (Depo onayı bekliyor)");
-        await _unitOfWork.SaveChangesAsync();
+            await _auditService.LogAsync(
+                AuditActions.Received,
+                AuditEntityTypes.PurchaseOrder,
+                order.Id,
+                order.OrderNumber,
+                $"Mal kabul → {document.InvoiceNumber} (Depo onayı bekliyor)");
+            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.CommitTransactionAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync();
+            throw;
+        }
 
         return await GetByIdAsync(order.Id)
             ?? throw new NotFoundException("Sipariş mal kabul sonrası okunamadı.");
@@ -255,7 +277,12 @@ public class PurchaseOrderService : IPurchaseOrderService
             return plan;
         }
 
-        foreach (var req in requested)
+        var grouped = requested
+            .GroupBy(r => r.ProductId)
+            .Select(g => new { ProductId = g.Key, Quantity = g.Sum(x => x.Quantity) })
+            .ToList();
+
+        foreach (var req in grouped)
         {
             if (req.Quantity <= 0)
                 throw new BusinessRuleException("Kabul miktarı 0'dan büyük olmalıdır.");

@@ -1,7 +1,13 @@
 import { useMemo, useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Factory, Plus, Trash2, Eye, Play, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Trash2, Eye, Play, CheckCircle2, XCircle } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
+import { LoadingBlock } from '../components/LoadingBlock';
+import { useToast, useConfirm } from '../components/feedback';
 import { useProducts } from '../hooks/useProducts';
 import {
   useProductionOrders,
@@ -12,7 +18,6 @@ import {
   useDeleteProductionOrder,
   useProductionOrder,
 } from '../hooks/useProductionOrders';
-import { getErrorMessage } from '../services/api';
 import {
   ProductType,
   ProductionOrderStatus,
@@ -31,18 +36,20 @@ const statusLabel = (s: ProductionOrderStatus) => {
   }
 };
 
-const statusBadge = (s: ProductionOrderStatus) => {
+const statusTone = (s: ProductionOrderStatus): 'slate' | 'amber' | 'blue' | 'emerald' | 'rose' => {
   switch (s) {
-    case ProductionOrderStatus.Draft: return 'bg-slate-100 text-slate-700';
-    case ProductionOrderStatus.Released: return 'bg-amber-50 text-amber-700';
-    case ProductionOrderStatus.InProgress: return 'bg-blue-50 text-blue-700';
-    case ProductionOrderStatus.Completed: return 'bg-emerald-50 text-emerald-700';
-    case ProductionOrderStatus.Cancelled: return 'bg-red-50 text-red-700';
-    default: return 'bg-slate-100 text-slate-600';
+    case ProductionOrderStatus.Draft: return 'slate';
+    case ProductionOrderStatus.Released: return 'amber';
+    case ProductionOrderStatus.InProgress: return 'blue';
+    case ProductionOrderStatus.Completed: return 'emerald';
+    case ProductionOrderStatus.Cancelled: return 'rose';
+    default: return 'slate';
   }
 };
 
 export const ProductionOrders = () => {
+  const toast = useToast();
+  const confirm = useConfirm();
   const [searchParams] = useSearchParams();
   const { data: orders, isLoading, isError } = useProductionOrders();
   const { data: products } = useProducts();
@@ -81,7 +88,7 @@ export const ProductionOrders = () => {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!productId) return alert('Ürün seçiniz.');
+    if (!productId) return toast.error('Ürün seçiniz.');
     createMutation.mutate(
       {
         productId,
@@ -94,147 +101,165 @@ export const ProductionOrders = () => {
           setIsFormOpen(false);
           resetForm();
         },
-        onError: err => alert(getErrorMessage(err, 'Üretim emri oluşturulamadı.')),
+        onError: err => toast.apiError(err, 'Üretim emri oluşturulamadı.'),
       }
     );
   };
 
-  const onError = (err: unknown) => alert(getErrorMessage(err));
-
-  if (isLoading) return <div className="text-xl text-slate-600">Üretim emirleri yükleniyor...</div>;
-  if (isError) return <div className="text-xl text-red-500">Veriler yüklenirken hata oluştu.</div>;
+  const onError = (err: unknown) => toast.apiError(err);
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800 flex items-center gap-2">
-            <Factory size={28} /> Üretim Emirleri
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Taslak → Serbest bırak → adım adım miktar bildir. Son adımda bildirilen kadar stok uygulanır.
-          </p>
-        </div>
-        <button
-          onClick={() => {
-            resetForm();
-            setIsFormOpen(true);
-          }}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2"
-        >
-          <Plus size={20} /> Yeni Emir
-        </button>
-      </div>
+      <PageHeader
+        title="Üretim Emirleri"
+        description="Taslak → Serbest bırak → adım adım miktar bildir. Son adımda bildirilen kadar stok uygulanır."
+        actions={
+          <button
+            type="button"
+            onClick={() => {
+              resetForm();
+              setIsFormOpen(true);
+            }}
+            className="btn-primary"
+          >
+            <Plus size={18} /> Yeni Emir
+          </button>
+        }
+      />
 
-      <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-left text-sm text-slate-600">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-            <tr>
-              <th className="p-4 font-semibold">Emir No</th>
-              <th className="p-4 font-semibold">Ürün</th>
-              <th className="p-4 font-semibold">Miktar</th>
-              <th className="p-4 font-semibold">Operasyon</th>
-              <th className="p-4 font-semibold">Süre (dk)</th>
-              <th className="p-4 font-semibold">Durum</th>
-              <th className="p-4 font-semibold text-right">İşlemler</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {orders?.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="p-8 text-center text-slate-500">
-                  Henüz üretim emri yok. Reçetede en az bir operasyon tanımlı olmalıdır.
-                </td>
-              </tr>
-            ) : (
-              orders?.map(o => (
-                <tr key={o.id} className="hover:bg-slate-50">
-                  <td className="p-4 font-mono font-medium text-slate-800">{o.orderNumber}</td>
-                  <td className="p-4">
-                    <div className="font-medium text-slate-900">{o.productName}</div>
-                    <div className="text-xs text-slate-400">{o.productSku}</div>
-                    {o.salesOrderNumber && (
-                      <div className="text-xs text-slate-500 mt-0.5">Sipariş: {o.salesOrderNumber}</div>
-                    )}
-                  </td>
-                  <td className="p-4">{o.quantity}</td>
-                  <td className="p-4 text-xs text-slate-600">
-                    {o.completedOperationCount}/{o.operations?.length ?? 0}
-                  </td>
-                  <td className="p-4">{o.estimatedDurationMinutes || '—'}</td>
-                  <td className="p-4">
-                    <span className={`px-2 py-1 rounded-md text-xs font-semibold ${statusBadge(o.status)}`}>
-                      {statusLabel(o.status)}
-                    </span>
-                  </td>
-                  <td className="p-4">
-                    <div className="flex justify-end gap-1">
-                      <button
-                        type="button"
-                        title="Detay"
-                        onClick={() => setDetailId(o.id)}
-                        className="p-2 text-slate-600 hover:bg-slate-100 rounded-lg"
-                      >
-                        <Eye size={18} />
-                      </button>
-                      {o.status === ProductionOrderStatus.Draft && (
-                        <>
-                          <button
-                            type="button"
-                            title="Serbest bırak"
-                            onClick={() => releaseMutation.mutate(o.id, { onError })}
-                            className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg"
-                          >
-                            <Play size={18} />
-                          </button>
-                          <button
-                            type="button"
-                            title="Sil"
-                            onClick={() => {
-                              if (window.confirm(`${o.orderNumber} silinsin mi?`)) {
-                                deleteMutation.mutate(o.id, { onError });
-                              }
-                            }}
-                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
-                          >
-                            <Trash2 size={18} />
-                          </button>
-                          <button
-                            type="button"
-                            title="İptal"
-                            onClick={() => cancelMutation.mutate(o.id, { onError })}
-                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
-                          >
-                            <XCircle size={18} />
-                          </button>
-                        </>
-                      )}
-                      {(o.status === ProductionOrderStatus.Released ||
-                        o.status === ProductionOrderStatus.InProgress) && (
-                        <button
-                          type="button"
-                          title="İptal"
-                          onClick={() => cancelMutation.mutate(o.id, { onError })}
-                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg"
-                        >
-                          <XCircle size={18} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        isLoading={isLoading}
+        isError={isError}
+        errorText="Veriler yüklenirken hata oluştu."
+        emptyText="Henüz üretim emri yok. Reçetede en az bir operasyon tanımlı olmalıdır."
+        searchPlaceholder="Emir no veya ürün ara…"
+        rows={orders ?? []}
+        rowKey={o => o.id}
+        columns={[
+          {
+            id: 'orderNumber',
+            header: 'Emir No',
+            searchValue: o => o.orderNumber,
+            cell: o => <span className="font-mono font-medium text-slate-800">{o.orderNumber}</span>,
+          },
+          {
+            id: 'product',
+            header: 'Ürün',
+            searchValue: o => o.productName,
+            cell: o => (
+              <>
+                <div className="font-medium text-slate-900">{o.productName}</div>
+                <div className="text-xs text-slate-400">{o.productSku}</div>
+                {o.salesOrderNumber && (
+                  <div className="text-xs text-slate-500 mt-0.5">Sipariş: {o.salesOrderNumber}</div>
+                )}
+              </>
+            ),
+          },
+          {
+            id: 'quantity',
+            header: 'Miktar',
+            cell: o => o.quantity,
+          },
+          {
+            id: 'operation',
+            header: 'Operasyon',
+            cell: o => (
+              <span className="text-xs text-slate-600">
+                {o.completedOperationCount}/{o.operations?.length ?? 0}
+              </span>
+            ),
+          },
+          {
+            id: 'duration',
+            header: 'Süre (dk)',
+            cell: o => o.estimatedDurationMinutes || '—',
+          },
+          {
+            id: 'status',
+            header: 'Durum',
+            cell: o => <StatusBadge tone={statusTone(o.status)}>{statusLabel(o.status)}</StatusBadge>,
+          },
+          {
+            id: 'actions',
+            header: 'İşlemler',
+            className: 'text-right',
+            cell: o => (
+              <div className="flex justify-end gap-1">
+                <button
+                  type="button"
+                  title="Detay"
+                  aria-label="Detay"
+                  onClick={() => setDetailId(o.id)}
+                  className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                >
+                  <Eye size={16} />
+                </button>
+                {o.status === ProductionOrderStatus.Draft && (
+                  <>
+                    <button
+                      type="button"
+                      title="Serbest bırak"
+                      aria-label="Serbest bırak"
+                      onClick={() => releaseMutation.mutate(o.id, { onError })}
+                      className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
+                    >
+                      <Play size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      title="Sil"
+                      aria-label="Sil"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Üretim emrini sil',
+                          message: `${o.orderNumber} silinsin mi?`,
+                          confirmLabel: 'Sil',
+                          tone: 'danger',
+                        });
+                        if (ok) {
+                          deleteMutation.mutate(o.id, { onError });
+                        }
+                      }}
+                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      title="İptal"
+                      aria-label="İptal"
+                      onClick={() => cancelMutation.mutate(o.id, { onError })}
+                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                    >
+                      <XCircle size={16} />
+                    </button>
+                  </>
+                )}
+                {(o.status === ProductionOrderStatus.Released ||
+                  o.status === ProductionOrderStatus.InProgress) && (
+                  <button
+                    type="button"
+                    title="İptal"
+                    aria-label="İptal"
+                    onClick={() => cancelMutation.mutate(o.id, { onError })}
+                    className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                  >
+                    <XCircle size={16} />
+                  </button>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
 
       <Modal isOpen={isFormOpen} onClose={() => setIsFormOpen(false)} title="Yeni üretim emri">
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
-            <label className="block text-sm mb-1">Ürün (yarı mamül / mamül)</label>
+            <label className="field-label">Ürün (yarı mamül / mamül)</label>
             <select
-              className="w-full border rounded-lg px-3 py-2 bg-white"
+              className="field-input"
               value={productId}
               onChange={e => setProductId(e.target.value)}
               required
@@ -248,20 +273,20 @@ export const ProductionOrders = () => {
             </select>
           </div>
           <div>
-            <label className="block text-sm mb-1">Miktar</label>
+            <label className="field-label">Miktar</label>
             <input
               type="number"
               min={1}
-              className="w-full border rounded-lg px-3 py-2"
+              className="field-input"
               value={quantity}
               onChange={e => setQuantity(Number(e.target.value))}
               required
             />
           </div>
           <div>
-            <label className="block text-sm mb-1">Açıklama</label>
+            <label className="field-label">Açıklama</label>
             <input
-              className="w-full border rounded-lg px-3 py-2"
+              className="field-input"
               value={description}
               onChange={e => setDescription(e.target.value)}
             />
@@ -272,18 +297,11 @@ export const ProductionOrders = () => {
           <p className="text-xs text-slate-500">
             Reçetede en az bir operasyon (ör. Montaj, Sevkiyat) tanımlı olmalıdır.
           </p>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setIsFormOpen(false)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">
-              Vazgeç
-            </button>
-            <button
-              type="submit"
-              disabled={createMutation.isPending}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
-            >
-              Oluştur
-            </button>
-          </div>
+          <ModalFormFooter
+            onCancel={() => setIsFormOpen(false)}
+            submitLabel="Oluştur"
+            isSubmitting={createMutation.isPending}
+          />
         </form>
       </Modal>
 
@@ -299,6 +317,8 @@ function ProductionOrderDetailModal({
   orderId: string | null;
   onClose: () => void;
 }) {
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data: order, isLoading } = useProductionOrder(orderId);
   const completeOpMutation = useCompleteProductionOperation();
   const [reportOpId, setReportOpId] = useState<string | null>(null);
@@ -334,20 +354,26 @@ function ProductionOrderDetailModal({
   const isLastOp =
     !!selectedOp && sortedOps.length > 0 && sortedOps[sortedOps.length - 1].id === selectedOp.id;
 
-  const handleCompleteNext = () => {
+  const handleCompleteNext = async () => {
     if (!order || !selectedOp) return;
     const qty = reportQty;
     if (qty < 1 || qty > selectedOp.maxCompletableQuantity) {
-      alert(`Miktar 1–${selectedOp.maxCompletableQuantity} arasında olmalı.`);
+      toast.error(`Miktar 1–${selectedOp.maxCompletableQuantity} arasında olmalı.`);
       return;
     }
     const msg = isLastOp
       ? `"${selectedOp.operationName}" için ${qty} adet bildirilecek; bileşen düşer, mamül artar.`
       : `"${selectedOp.operationName}" için ${qty} adet bildirilecek.`;
-    if (!window.confirm(msg)) return;
+    const ok = await confirm({
+      title: 'Miktar bildir',
+      message: msg,
+      confirmLabel: 'Bildir',
+      tone: 'primary',
+    });
+    if (!ok) return;
     completeOpMutation.mutate(
       { orderId: order.id, operationId: selectedOp.id, quantity: qty },
-      { onError: err => alert(getErrorMessage(err)) }
+      { onError: err => toast.apiError(err) }
     );
   };
 
@@ -371,7 +397,7 @@ function ProductionOrderDetailModal({
       title={order ? `Üretim: ${order.orderNumber}` : 'Üretim emri'}
       maxWidthClass="max-w-2xl"
     >
-      {isLoading && <div className="text-slate-500 py-4">Yükleniyor...</div>}
+      {isLoading && <LoadingBlock rows={5} />}
       {order && (
         <div className="space-y-4 text-sm">
           <div className="grid grid-cols-2 gap-3">
@@ -385,9 +411,7 @@ function ProductionOrderDetailModal({
             </div>
             <div>
               <div className="text-xs text-slate-500">Durum</div>
-              <span className={`px-2 py-0.5 rounded text-xs font-semibold ${statusBadge(order.status)}`}>
-                {statusLabel(order.status)}
-              </span>
+              <StatusBadge tone={statusTone(order.status)}>{statusLabel(order.status)}</StatusBadge>
             </div>
             <div>
               <div className="text-xs text-slate-500">Tahmini süre</div>
@@ -403,7 +427,7 @@ function ProductionOrderDetailModal({
 
           <div>
             <h3 className="text-sm font-semibold text-slate-700 mb-2">Operasyonlar</h3>
-            <div className="border rounded-lg overflow-hidden">
+            <div className="card overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-slate-50 border-b">
                   <tr>
@@ -438,9 +462,9 @@ function ProductionOrderDetailModal({
             {canProgress && selectedOp && (
               <div className="mt-3 flex flex-wrap items-end gap-3">
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">Operasyon</label>
+                  <label className="field-label">Operasyon</label>
                   <select
-                    className="border rounded-lg px-3 py-2 bg-white min-w-[10rem]"
+                    className="field-input min-w-[10rem]"
                     value={selectedOp.id}
                     onChange={e => {
                       setReportOpId(e.target.value);
@@ -456,14 +480,14 @@ function ProductionOrderDetailModal({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-500 mb-1">
+                  <label className="field-label">
                     Miktar (max {selectedOp.maxCompletableQuantity})
                   </label>
                   <input
                     type="number"
                     min={1}
                     max={selectedOp.maxCompletableQuantity}
-                    className="w-28 border rounded-lg px-3 py-2"
+                    className="field-input w-28"
                     value={reportQty}
                     onChange={e => setReportQty(Number(e.target.value))}
                   />
@@ -472,7 +496,7 @@ function ProductionOrderDetailModal({
                   type="button"
                   onClick={handleCompleteNext}
                   disabled={completeOpMutation.isPending}
-                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-600 text-white text-sm hover:bg-emerald-700 disabled:opacity-50"
+                  className="btn-primary"
                 >
                   <CheckCircle2 size={16} />
                   Miktar bildir
@@ -483,7 +507,7 @@ function ProductionOrderDetailModal({
 
           <div>
             <h3 className="text-sm font-semibold text-slate-700 mb-2">Bileşenler (tam emir)</h3>
-            <div className="border rounded-lg overflow-hidden">
+            <div className="card overflow-x-auto">
               <table className="w-full">
                 <thead className="bg-slate-50 border-b">
                   <tr>

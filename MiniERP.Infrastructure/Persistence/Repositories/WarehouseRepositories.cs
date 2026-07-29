@@ -45,6 +45,12 @@ public class ProductStockRepository : IProductStockRepository
             .OrderBy(s => s.Warehouse!.Name)
             .ToListAsync();
 
+    public async Task<IReadOnlyList<ProductStock>> GetAllAsync() =>
+        await _context.ProductStocks
+            .Include(s => s.Product)
+            .Include(s => s.Warehouse)
+            .ToListAsync();
+
     public async Task AddAsync(ProductStock stock) => await _context.ProductStocks.AddAsync(stock);
 
     public async Task<int> SumQuantityAsync(Guid productId) =>

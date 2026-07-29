@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Modal } from './Modal';
+import { LoadingBlock } from './LoadingBlock';
 import { useBom, useUpsertBom, useDeleteBom } from '../hooks/useBoms';
 import { useProducts } from '../hooks/useProducts';
 import { useOperations } from '../hooks/useOperations';
-import { getErrorMessage } from '../services/api';
+import { useToast, useConfirm } from './feedback';
 import { ProductType, type Product } from '../types';
 import { Plus, Trash2 } from 'lucide-react';
 
@@ -67,8 +68,10 @@ type LineForm = { componentProductId: string; quantity: number };
 type OpForm = { operationId: string; durationValue: number; durationUnit: DurationUnit };
 
 export const BomModal = ({ product, onClose }: BomModalProps) => {
+  const toast = useToast();
+  const confirm = useConfirm();
   const productId = product?.id ?? null;
-  const { data: bom, isLoading } = useBom(productId);
+  const { data: bom, isLoading, isError } = useBom(productId);
   const { data: products } = useProducts();
   const { data: operations } = useOperations();
   const upsertMutation = useUpsertBom();
@@ -91,11 +94,11 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
           durationUnit: display.durationUnit,
         };
       }));
-    } else if (!isLoading && productId) {
+    } else if (!isLoading && !isError && productId) {
       setLines([]);
       setOpLines([]);
     }
-  }, [bom, isLoading, productId]);
+  }, [bom, isLoading, isError, productId]);
 
   const flatProducts = useMemo(() => {
     const list: Product[] = [];
@@ -126,7 +129,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
     e.preventDefault();
     if (!productId) return;
     const valid = lines.filter(l => l.componentProductId && l.quantity > 0);
-    if (valid.length === 0) return alert('En az bir bileşen ekleyiniz.');
+    if (valid.length === 0) return toast.error('En az bir bileşen ekleyiniz.');
 
     const validOps = opLines.filter(o => {
       if (!o.operationId) return false;
@@ -134,7 +137,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
     });
     const opIds = validOps.map(o => o.operationId);
     if (opIds.length !== new Set(opIds).size) {
-      return alert('Aynı operasyon birden fazla eklenemez.');
+      return toast.error('Aynı operasyon birden fazla eklenemez.');
     }
 
     upsertMutation.mutate(
@@ -151,17 +154,23 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
       },
       {
         onSuccess: () => onClose(),
-        onError: err => alert(getErrorMessage(err, 'Reçete kaydedilemedi.')),
+        onError: err => toast.apiError(err, 'Reçete kaydedilemedi.'),
       }
     );
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (!productId || !bom) return;
-    if (!window.confirm('Bu ürünün reçetesini silmek istediğinize emin misiniz?')) return;
+    const ok = await confirm({
+      title: 'Reçeteyi sil',
+      message: 'Bu ürünün reçetesini silmek istediğinize emin misiniz?',
+      confirmLabel: 'Sil',
+      tone: 'danger',
+    });
+    if (!ok) return;
     deleteMutation.mutate(productId, {
       onSuccess: () => onClose(),
-      onError: err => alert(getErrorMessage(err, 'Reçete silinemedi.')),
+      onError: err => toast.apiError(err, 'Reçete silinemedi.'),
     });
   };
 
@@ -170,7 +179,12 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
   return (
     <Modal isOpen={!!product} onClose={onClose} title={`Reçete: ${product.name}`}>
       {isLoading ? (
-        <div className="text-slate-500 py-6">Yükleniyor...</div>
+        <LoadingBlock rows={6} />
+      ) : isError ? (
+        // Boş formu göstermek, kaydetme anında mevcut reçetenin silinmesine yol açar.
+        <div className="alert-error">
+          Reçete yüklenemedi. Bağlantıyı kontrol edip modalı yeniden açın.
+        </div>
       ) : (
         <form onSubmit={handleSave} className="space-y-5">
           <p className="text-sm text-slate-500">
@@ -183,7 +197,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
               {lines.map((line, index) => (
                 <div key={index} className="grid grid-cols-12 gap-2 items-center">
                   <select
-                    className="col-span-7 border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                    className="field-input col-span-7 py-1.5 text-sm"
                     value={line.componentProductId}
                     onChange={e => {
                       const next = [...lines];
@@ -202,7 +216,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
                     type="number"
                     min="0.0001"
                     step="any"
-                    className="col-span-3 border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
+                    className="field-input col-span-3 py-1.5 text-sm"
                     value={line.quantity}
                     onChange={e => {
                       const next = [...lines];
@@ -212,7 +226,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
                   />
                   <button
                     type="button"
-                    className="col-span-2 text-red-500 hover:bg-red-50 p-2 rounded-lg flex justify-center"
+                    className="col-span-2 rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 flex justify-center"
                     onClick={() => setLines(lines.filter((_, i) => i !== index))}
                   >
                     <Trash2 size={16} />
@@ -223,7 +237,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
             <button
               type="button"
               onClick={() => setLines([...lines, { componentProductId: '', quantity: 1 }])}
-              className="mt-2 text-sm text-blue-600 hover:bg-blue-50 px-2 py-1 rounded flex items-center gap-1"
+              className="mt-2 text-sm text-brand-600 hover:bg-brand-50 px-2 py-1 rounded flex items-center gap-1"
             >
               <Plus size={16} /> Bileşen ekle
             </button>
@@ -246,7 +260,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
                 <div key={index} className="grid grid-cols-12 gap-2 items-center">
                   <span className="col-span-1 text-xs text-slate-400 text-center">{index + 1}</span>
                   <select
-                    className="col-span-5 border border-slate-300 rounded-lg px-2 py-1.5 text-sm bg-white"
+                    className="field-input col-span-5 py-1.5 text-sm"
                     value={line.operationId}
                     onChange={e => {
                       const next = [...opLines];
@@ -265,7 +279,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
                     step="any"
                     title="Süre"
                     placeholder="süre"
-                    className="col-span-3 border border-slate-300 rounded-lg px-2 py-1.5 text-sm"
+                    className="field-input col-span-3 py-1.5 text-sm"
                     value={line.durationValue}
                     onChange={e => {
                       const next = [...opLines];
@@ -274,7 +288,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
                     }}
                   />
                   <select
-                    className="col-span-2 border border-slate-300 rounded-lg px-1 py-1.5 text-sm bg-white"
+                    className="field-input col-span-2 px-1 py-1.5 text-sm"
                     value={line.durationUnit}
                     onChange={e => {
                       const next = [...opLines];
@@ -288,7 +302,7 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
                   </select>
                   <button
                     type="button"
-                    className="col-span-1 text-red-500 hover:bg-red-50 p-2 rounded-lg flex justify-center"
+                    className="col-span-1 rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 flex justify-center"
                     onClick={() => setOpLines(opLines.filter((_, i) => i !== index))}
                   >
                     <Trash2 size={16} />
@@ -299,33 +313,33 @@ export const BomModal = ({ product, onClose }: BomModalProps) => {
             <button
               type="button"
               onClick={() => setOpLines([...opLines, { operationId: '', durationValue: 10, durationUnit: 'minutes' }])}
-              className="mt-2 text-sm text-blue-600 hover:bg-blue-50 px-2 py-1 rounded flex items-center gap-1"
+              className="mt-2 text-sm text-brand-600 hover:bg-brand-50 px-2 py-1 rounded flex items-center gap-1"
             >
               <Plus size={16} /> Operasyon ekle
             </button>
           </div>
 
-          <div className="pt-4 flex justify-between border-t border-slate-100">
+          <div className="pt-4 flex items-center justify-between border-t border-slate-100">
             <div>
               {bom && (
                 <button
                   type="button"
                   onClick={handleDelete}
                   disabled={deleteMutation.isPending}
-                  className="px-3 py-2 text-red-600 hover:bg-red-50 rounded-lg text-sm"
+                  className="rounded-lg px-3 py-2 text-sm text-rose-600 hover:bg-rose-50"
                 >
                   Reçeteyi sil
                 </button>
               )}
             </div>
             <div className="flex gap-2">
-              <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">
+              <button type="button" onClick={onClose} className="btn-secondary">
                 İptal
               </button>
               <button
                 type="submit"
                 disabled={upsertMutation.isPending}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg disabled:opacity-50"
+                className="btn-primary"
               >
                 Kaydet
               </button>

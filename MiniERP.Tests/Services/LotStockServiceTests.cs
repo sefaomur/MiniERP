@@ -156,4 +156,111 @@ public class LotStockServiceTests
         Assert.Equal(0, balance.ReservedQuantity);
         Assert.Equal(6, product.CurrentStock);
     }
+
+    [Fact]
+    public async Task ApplyEntryAsync_RecalculatesWeightedAverageCost()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Panel", TrackLots = false, CurrentStock = 10 };
+        var balance = new ProductStock
+        {
+            ProductId = productId,
+            WarehouseId = _warehouseId,
+            Quantity = 10,
+            AverageCost = 100
+        };
+        _stockRepo.Setup(r => r.GetAsync(productId, _warehouseId)).ReturnsAsync(balance);
+
+        var movement = new StockMovement
+        {
+            Quantity = 10,
+            Type = StockMovementType.Entry,
+            WarehouseId = _warehouseId,
+            UnitPrice = 200
+        };
+        await CreateService().ApplyEntryAsync(product, movement, null);
+
+        // (10 × 100 + 10 × 200) / 20 = 150
+        Assert.Equal(150, balance.AverageCost);
+        Assert.Equal(200, movement.UnitCost);
+    }
+
+    [Fact]
+    public async Task ApplyEntryAsync_ExplicitUnitCost_WinsOverUnitPrice()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Mamül", TrackLots = false };
+        var balance = new ProductStock { ProductId = productId, WarehouseId = _warehouseId };
+        _stockRepo.Setup(r => r.GetAsync(productId, _warehouseId)).ReturnsAsync(balance);
+
+        var movement = new StockMovement
+        {
+            Quantity = 5,
+            Type = StockMovementType.Entry,
+            WarehouseId = _warehouseId,
+            UnitPrice = 500, // liste satış fiyatı
+            UnitCost = 320   // üretim maliyeti
+        };
+        await CreateService().ApplyEntryAsync(product, movement, null);
+
+        Assert.Equal(320, balance.AverageCost);
+        Assert.Equal(1600, movement.CostTotal);
+    }
+
+    [Fact]
+    public async Task ApplyIssueAsync_StampsAverageCostAndKeepsItUnchanged()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Panel", TrackLots = false, CurrentStock = 20 };
+        var balance = new ProductStock
+        {
+            ProductId = productId,
+            WarehouseId = _warehouseId,
+            Quantity = 20,
+            AverageCost = 150
+        };
+        _stockRepo.Setup(r => r.GetAsync(productId, _warehouseId)).ReturnsAsync(balance);
+
+        var movement = new StockMovement
+        {
+            Quantity = 4,
+            Type = StockMovementType.Issue,
+            WarehouseId = _warehouseId,
+            UnitPrice = 400
+        };
+        await CreateService().ApplyIssueAsync(product, movement);
+
+        Assert.Equal(150, movement.UnitCost);
+        Assert.Equal(600, movement.CostTotal);
+        Assert.Equal(150, balance.AverageCost);
+        Assert.Equal(16, balance.Quantity);
+    }
+
+    [Fact]
+    public async Task ReverseAsync_Entry_RestoresPreviousAverageCost()
+    {
+        var productId = Guid.NewGuid();
+        var product = new Product { Id = productId, Name = "Panel", TrackLots = false, CurrentStock = 20 };
+        var balance = new ProductStock
+        {
+            ProductId = productId,
+            WarehouseId = _warehouseId,
+            Quantity = 20,
+            AverageCost = 150
+        };
+        _stockRepo.Setup(r => r.GetAsync(productId, _warehouseId)).ReturnsAsync(balance);
+
+        // 10 adet × 200 girişi geri alınıyor → kalan 10 adet × 100
+        var movement = new StockMovement
+        {
+            Quantity = 10,
+            Type = StockMovementType.Entry,
+            WarehouseId = _warehouseId,
+            UnitCost = 200
+        };
+        await CreateService().ReverseAsync(product, movement);
+
+        Assert.Equal(10, balance.Quantity);
+        Assert.Equal(100, balance.AverageCost);
+    }
 }

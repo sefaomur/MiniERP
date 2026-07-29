@@ -69,4 +69,29 @@ public class WarehouseServiceTests
                 IsActive = false
             }));
     }
+
+    [Fact]
+    public async Task UpdateAsync_CannotClearDefaultFlag()
+    {
+        var id = Guid.NewGuid();
+        _repo.Setup(r => r.GetByIdAsync(id)).ReturnsAsync(new Warehouse
+        {
+            Id = id,
+            Code = "ANA",
+            Name = "Ana Depo",
+            IsDefault = true,
+            IsActive = true
+        });
+        _repo.Setup(r => r.GetByCodeAsync("ANA")).ReturnsAsync((Warehouse?)null);
+        _repo.Setup(r => r.CountActiveAsync()).ReturnsAsync(3);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().UpdateAsync(id, new UpdateWarehouseDto
+            {
+                Code = "ANA",
+                Name = "Ana Depo",
+                IsDefault = false,
+                IsActive = true
+            }));
+    }
 }

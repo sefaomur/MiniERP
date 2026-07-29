@@ -111,17 +111,28 @@ public class SalesOrderService : ISalesOrderService
             ? await _warehouseService.ResolveWarehouseIdAsync(dto.WarehouseId)
             : null;
 
-        _orderRepository.RemoveLines(order.Lines.ToList());
-        order.Lines.Clear();
-        await _unitOfWork.SaveChangesAsync();
-
-        foreach (var line in lines)
+        await _unitOfWork.BeginTransactionAsync();
+        try
         {
-            line.SalesOrderId = order.Id;
-            order.Lines.Add(line);
+            _orderRepository.RemoveLines(order.Lines.ToList());
+            order.Lines.Clear();
+            await _unitOfWork.SaveChangesAsync();
+
+            foreach (var line in lines)
+            {
+                line.SalesOrderId = order.Id;
+                order.Lines.Add(line);
+            }
+
+            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.CommitTransactionAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync();
+            throw;
         }
 
-        await _unitOfWork.SaveChangesAsync();
         return await GetByIdAsync(order.Id)
             ?? throw new NotFoundException("Sipariş güncellenemedi.");
     }
@@ -240,32 +251,42 @@ public class SalesOrderService : ISalesOrderService
         if (order.Lines.Count == 0)
             throw new BusinessRuleException("Siparişte en az bir satır olmalıdır.");
 
-        var document = await _tradeDocumentService.CreateSalesDocumentAsync(new CreateSalesDocumentDto
+        await _unitOfWork.BeginTransactionAsync();
+        try
         {
-            CustomerId = order.CustomerId,
-            DocumentKind = DocumentKind.Waybill,
-            IssueDate = DateTime.UtcNow,
-            Description = string.IsNullOrWhiteSpace(order.Description)
-                ? $"Sipariş {order.OrderNumber}"
-                : $"Sipariş {order.OrderNumber}: {order.Description}",
-            Lines = order.Lines.Select(l => new CreateTradeDocumentLineDto
+            var document = await _tradeDocumentService.CreateSalesDocumentAsync(new CreateSalesDocumentDto
             {
-                ProductId = l.ProductId,
-                Quantity = l.Quantity,
-                UnitPrice = l.UnitPrice,
-                Taxes = []
-            }).ToList()
-        });
+                CustomerId = order.CustomerId,
+                DocumentKind = DocumentKind.Waybill,
+                IssueDate = DateTime.UtcNow,
+                Description = string.IsNullOrWhiteSpace(order.Description)
+                    ? $"Sipariş {order.OrderNumber}"
+                    : $"Sipariş {order.OrderNumber}: {order.Description}",
+                Lines = order.Lines.Select(l => new CreateTradeDocumentLineDto
+                {
+                    ProductId = l.ProductId,
+                    Quantity = l.Quantity,
+                    UnitPrice = l.UnitPrice,
+                    Taxes = []
+                }).ToList()
+            });
 
-        order.FulfilledInvoiceId = document.InvoiceId;
-        order.Status = SalesOrderStatus.Fulfilled;
-        await _auditService.LogAsync(
-            AuditActions.Fulfilled,
-            AuditEntityTypes.SalesOrder,
-            order.Id,
-            order.OrderNumber,
-            $"Sipariş sevk edildi → {document.InvoiceNumber} (rezervasyon depo onayına kadar korunur)");
-        await _unitOfWork.SaveChangesAsync();
+            order.FulfilledInvoiceId = document.InvoiceId;
+            order.Status = SalesOrderStatus.Fulfilled;
+            await _auditService.LogAsync(
+                AuditActions.Fulfilled,
+                AuditEntityTypes.SalesOrder,
+                order.Id,
+                order.OrderNumber,
+                $"Sipariş sevk edildi → {document.InvoiceNumber} (rezervasyon depo onayına kadar korunur)");
+            await _unitOfWork.SaveChangesAsync();
+            await _unitOfWork.CommitTransactionAsync();
+        }
+        catch
+        {
+            await _unitOfWork.RollbackTransactionAsync();
+            throw;
+        }
 
         return await GetByIdAsync(order.Id)
             ?? throw new NotFoundException("Sipariş sevk sonrası okunamadı.");

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using MiniERP.Application.Common.Exceptions;
 
 namespace MiniERP.API.Middleware;
@@ -45,6 +46,10 @@ public class ExceptionHandlingMiddleware
             BusinessRuleException business => (HttpStatusCode.BadRequest, business.Message, null),
             ConflictException conflict => (HttpStatusCode.Conflict, conflict.Message, null),
             UnauthorizedAppException unauthorized => (HttpStatusCode.Unauthorized, unauthorized.Message, null),
+            DbUpdateConcurrencyException => (
+                HttpStatusCode.Conflict,
+                "Kayıt başka bir işlem tarafından güncellendi. Lütfen sayfayı yenileyip tekrar deneyin.",
+                null),
             _ => (HttpStatusCode.InternalServerError, "Beklenmeyen bir hata oluştu.", null)
         };
 

@@ -1,7 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ClipboardList, Eye, Plus } from 'lucide-react';
+import { CheckCircle2, Edit, Eye, PackageCheck, Plus, Trash2, XCircle } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
+import { LoadingBlock } from '../components/LoadingBlock';
+import { useToast, useConfirm } from '../components/feedback';
 import { useCustomers } from '../hooks/useCustomers';
 import { useProducts } from '../hooks/useProducts';
 import { useWarehouses } from '../hooks/useWarehouses';
@@ -15,7 +21,6 @@ import {
   useReceivePurchaseOrder,
   usePurchaseOrder,
 } from '../hooks/usePurchaseOrders';
-import { getErrorMessage } from '../services/api';
 import {
   PurchaseOrderStatus,
   type Product,
@@ -33,14 +38,14 @@ const statusLabel = (s: PurchaseOrderStatus) => {
   }
 };
 
-const statusBadge = (s: PurchaseOrderStatus) => {
+const statusTone = (s: PurchaseOrderStatus): 'slate' | 'emerald' | 'rose' | 'amber' | 'blue' => {
   switch (s) {
-    case PurchaseOrderStatus.Draft: return 'bg-slate-100 text-slate-700';
-    case PurchaseOrderStatus.Confirmed: return 'bg-emerald-50 text-emerald-700';
-    case PurchaseOrderStatus.Cancelled: return 'bg-red-50 text-red-700';
-    case PurchaseOrderStatus.PartiallyReceived: return 'bg-amber-50 text-amber-800';
-    case PurchaseOrderStatus.Received: return 'bg-blue-50 text-blue-700';
-    default: return 'bg-slate-100 text-slate-600';
+    case PurchaseOrderStatus.Draft: return 'slate';
+    case PurchaseOrderStatus.Confirmed: return 'emerald';
+    case PurchaseOrderStatus.Cancelled: return 'rose';
+    case PurchaseOrderStatus.PartiallyReceived: return 'amber';
+    case PurchaseOrderStatus.Received: return 'blue';
+    default: return 'slate';
   }
 };
 
@@ -50,6 +55,8 @@ const money = (n: number) =>
 type LineForm = UpsertPurchaseOrderLineDto & { key: string };
 
 export const PurchaseOrders = () => {
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data: orders, isLoading, isError } = usePurchaseOrders();
   const { data: customers } = useCustomers();
   const { data: products } = useProducts();
@@ -70,6 +77,7 @@ export const PurchaseOrders = () => {
   const [supplierId, setSupplierId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [description, setDescription] = useState('');
+  const [orderDate, setOrderDate] = useState<string | null>(null);
   const [lines, setLines] = useState<LineForm[]>([
     { key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 },
   ]);
@@ -105,6 +113,7 @@ export const PurchaseOrders = () => {
     setSupplierId('');
     setWarehouseId(defaultWarehouseId);
     setDescription('');
+    setOrderDate(null);
     setLines([{ key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 }]);
   };
 
@@ -119,12 +128,14 @@ export const PurchaseOrders = () => {
     orderSupplierId: string,
     orderWarehouseId: string | null | undefined,
     orderDescription: string | null | undefined,
-    orderLines: UpsertPurchaseOrderLineDto[]
+    orderLines: UpsertPurchaseOrderLineDto[],
+    existingOrderDate: string
   ) => {
     setEditingId(id);
     setSupplierId(orderSupplierId);
     setWarehouseId(orderWarehouseId ?? defaultWarehouseId);
     setDescription(orderDescription ?? '');
+    setOrderDate(existingOrderDate);
     setLines(orderLines.map(l => ({ ...l, key: crypto.randomUUID() })));
     setIsFormOpen(true);
   };
@@ -143,7 +154,7 @@ export const PurchaseOrders = () => {
     e.preventDefault();
     const validLines = lines.filter(l => l.productId && l.quantity > 0);
     if (!supplierId || validLines.length === 0) {
-      alert('Tedarikçi ve en az bir satır gerekli.');
+      toast.error('Tedarikçi ve en az bir satır gerekli.');
       return;
     }
     const payload = {
@@ -152,11 +163,11 @@ export const PurchaseOrders = () => {
       description: description || null,
       lines: validLines.map(({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice })),
     };
-    const onError = (err: unknown) => alert(getErrorMessage(err));
+    const onError = (err: unknown) => toast.apiError(err);
 
     if (editingId) {
       updateMutation.mutate(
-        { id: editingId, data: { ...payload, orderDate: new Date().toISOString() } },
+        { id: editingId, data: { ...payload, orderDate: orderDate ?? new Date().toISOString() } },
         {
           onSuccess: () => { setIsFormOpen(false); resetForm(); },
           onError,
@@ -170,132 +181,164 @@ export const PurchaseOrders = () => {
     }
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Siparişler yükleniyor...</div>;
-  if (isError) return <div className="text-xl text-red-500">Siparişler yüklenirken hata oluştu.</div>;
-
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800 flex items-center gap-2">
-            <ClipboardList size={28} /> Satın Alma Siparişleri
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Onay → Mal kabul (AIR irsaliye) → Depo Onayı’nda stok girişi. Kısmi kabul desteklenir.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2"
-        >
-          <Plus size={20} /> Yeni Sipariş
-        </button>
-      </div>
+      <PageHeader
+        title="Satın Alma Siparişleri"
+        description="Onay → Mal kabul (AIR irsaliye) → Depo Onayı’nda stok girişi. Kısmi kabul desteklenir."
+        actions={
+          <button type="button" onClick={openCreate} className="btn-primary">
+            <Plus size={18} /> Yeni Sipariş
+          </button>
+        }
+      />
 
-      <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-left text-sm text-slate-600">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-            <tr>
-              <th className="p-4 font-semibold">Sipariş No</th>
-              <th className="p-4 font-semibold">Tarih</th>
-              <th className="p-4 font-semibold">Tedarikçi</th>
-              <th className="p-4 font-semibold">Durum</th>
-              <th className="p-4 font-semibold">Kalem</th>
-              <th className="p-4 font-semibold text-right">İşlem</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {(orders ?? []).length === 0 ? (
-              <tr>
-                <td colSpan={6} className="p-8 text-center text-slate-500">Henüz sipariş yok.</td>
-              </tr>
-            ) : (
-              (orders ?? []).map(o => (
-                <tr key={o.id} className="hover:bg-slate-50">
-                  <td className="p-4 font-mono font-medium text-slate-900">{o.orderNumber}</td>
-                  <td className="p-4">{new Date(o.orderDate).toLocaleDateString('tr-TR')}</td>
-                  <td className="p-4 font-medium text-slate-900">{o.supplierName}</td>
-                  <td className="p-4">
-                    <span className={`px-2 py-1 rounded text-xs font-semibold ${statusBadge(o.status)}`}>
-                      {statusLabel(o.status)}
-                    </span>
-                  </td>
-                  <td className="p-4">{o.lines.length} kalem</td>
-                  <td className="p-4 text-right space-x-2">
+      <DataTable
+        isLoading={isLoading}
+        isError={isError}
+        errorText="Siparişler yüklenirken hata oluştu."
+        emptyText="Henüz sipariş yok."
+        searchPlaceholder="Sipariş no veya tedarikçi ara…"
+        rows={orders ?? []}
+        rowKey={o => o.id}
+        columns={[
+          {
+            id: 'orderNumber',
+            header: 'Sipariş No',
+            searchValue: o => o.orderNumber,
+            cell: o => <span className="font-mono font-medium text-slate-900">{o.orderNumber}</span>,
+          },
+          {
+            id: 'date',
+            header: 'Tarih',
+            cell: o => new Date(o.orderDate).toLocaleDateString('tr-TR'),
+          },
+          {
+            id: 'supplier',
+            header: 'Tedarikçi',
+            searchValue: o => o.supplierName,
+            cell: o => <span className="font-medium text-slate-900">{o.supplierName}</span>,
+          },
+          {
+            id: 'status',
+            header: 'Durum',
+            cell: o => <StatusBadge tone={statusTone(o.status)}>{statusLabel(o.status)}</StatusBadge>,
+          },
+          {
+            id: 'lines',
+            header: 'Kalem',
+            cell: o => `${o.lines.length} kalem`,
+          },
+          {
+            id: 'actions',
+            header: 'İşlem',
+            className: 'text-right',
+            cell: o => (
+              <div className="flex justify-end gap-1">
+                <button
+                  type="button"
+                  onClick={() => setDetailId(o.id)}
+                  className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                  aria-label="Detay"
+                  title="Detay"
+                >
+                  <Eye size={16} />
+                </button>
+                {o.status === PurchaseOrderStatus.Draft && (
+                  <>
                     <button
                       type="button"
-                      onClick={() => setDetailId(o.id)}
-                      className="inline-flex items-center gap-1 text-blue-600 hover:bg-blue-50 px-2 py-1 rounded"
+                      className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                      onClick={() => openEdit(o.id, o.supplierId, o.warehouseId, o.description, o.lines, o.orderDate)}
+                      aria-label="Düzenle"
+                      title="Düzenle"
                     >
-                      <Eye size={16} /> Detay
+                      <Edit size={16} />
                     </button>
-                    {o.status === PurchaseOrderStatus.Draft && (
-                      <>
-                        <button
-                          type="button"
-                          className="text-slate-600 hover:underline text-sm"
-                          onClick={() => openEdit(o.id, o.supplierId, o.warehouseId, o.description, o.lines)}
-                        >
-                          Düzenle
-                        </button>
-                        <button
-                          type="button"
-                          className="text-emerald-600 hover:underline text-sm"
-                          onClick={() => {
-                            if (!window.confirm('Siparişi onaylamak istiyor musunuz?')) return;
-                            confirmMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
-                          }}
-                        >
-                          Onayla
-                        </button>
-                        <button
-                          type="button"
-                          className="text-red-500 hover:underline text-sm"
-                          onClick={() => {
-                            if (!window.confirm('Taslak siparişi silmek istiyor musunuz?')) return;
-                            deleteMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
-                          }}
-                        >
-                          Sil
-                        </button>
-                      </>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
+                      aria-label="Onayla"
+                      title="Onayla"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Siparişi onayla',
+                          message: 'Siparişi onaylamak istiyor musunuz?',
+                          confirmLabel: 'Onayla',
+                          tone: 'primary',
+                        });
+                        if (!ok) return;
+                        confirmMutation.mutate(o.id, { onError: err => toast.apiError(err) });
+                      }}
+                    >
+                      <CheckCircle2 size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                      aria-label="Sil"
+                      title="Sil"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Siparişi sil',
+                          message: 'Taslak siparişi silmek istiyor musunuz?',
+                          confirmLabel: 'Sil',
+                          tone: 'danger',
+                        });
+                        if (!ok) return;
+                        deleteMutation.mutate(o.id, { onError: err => toast.apiError(err) });
+                      }}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </>
+                )}
+                {(o.status === PurchaseOrderStatus.Confirmed || o.status === PurchaseOrderStatus.PartiallyReceived) && (
+                  <>
+                    <button
+                      type="button"
+                      className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50"
+                      onClick={() => setReceiveId(o.id)}
+                      aria-label="Mal kabul"
+                      title="Mal kabul"
+                    >
+                      <PackageCheck size={16} />
+                    </button>
+                    {o.status === PurchaseOrderStatus.Confirmed && (
+                      <button
+                        type="button"
+                        className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
+                        aria-label="İptal"
+                        title="İptal"
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Siparişi iptal et',
+                            message: 'Siparişi iptal etmek istiyor musunuz?',
+                            confirmLabel: 'İptal Et',
+                            tone: 'danger',
+                          });
+                          if (!ok) return;
+                          cancelMutation.mutate(o.id, { onError: err => toast.apiError(err) });
+                        }}
+                      >
+                        <XCircle size={16} />
+                      </button>
                     )}
-                    {(o.status === PurchaseOrderStatus.Confirmed || o.status === PurchaseOrderStatus.PartiallyReceived) && (
-                      <>
-                        <button
-                          type="button"
-                          className="text-blue-700 hover:underline text-sm font-medium"
-                          onClick={() => setReceiveId(o.id)}
-                        >
-                          Mal kabul
-                        </button>
-                        {o.status === PurchaseOrderStatus.Confirmed && (
-                          <button
-                            type="button"
-                            className="text-amber-700 hover:underline text-sm"
-                            onClick={() => {
-                              if (!window.confirm('Siparişi iptal etmek istiyor musunuz?')) return;
-                              cancelMutation.mutate(o.id, { onError: err => alert(getErrorMessage(err)) });
-                            }}
-                          >
-                            İptal
-                          </button>
-                        )}
-                      </>
-                    )}
-                    {o.lastReceivedInvoiceNumber && (
-                      <Link to="/warehouse" className="text-blue-600 hover:underline text-sm">
-                        {o.lastReceivedInvoiceNumber}
-                      </Link>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                  </>
+                )}
+                {o.lastReceivedInvoiceNumber && (
+                  <Link
+                    to="/warehouse"
+                    className="inline-flex items-center px-2 text-xs font-medium text-blue-600 hover:underline"
+                  >
+                    {o.lastReceivedInvoiceNumber}
+                  </Link>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
 
       <Modal
         isOpen={isFormOpen}
@@ -305,10 +348,10 @@ export const PurchaseOrders = () => {
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Tedarikçi</label>
+            <label className="field-label">Tedarikçi</label>
             <select
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={supplierId}
               onChange={e => setSupplierId(e.target.value)}
             >
@@ -319,9 +362,9 @@ export const PurchaseOrders = () => {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Hedef depo</label>
+            <label className="field-label">Hedef depo</label>
             <select
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={warehouseId}
               onChange={e => setWarehouseId(e.target.value)}
             >
@@ -332,20 +375,20 @@ export const PurchaseOrders = () => {
             </select>
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Açıklama</label>
+            <label className="field-label">Açıklama</label>
             <input
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={description}
               onChange={e => setDescription(e.target.value)}
             />
           </div>
           <div className="space-y-2">
-            <div className="text-sm font-medium text-slate-700">Satırlar</div>
+            <div className="field-label mb-0">Satırlar</div>
             {lines.map((line, index) => (
               <div key={line.key} className="grid grid-cols-12 gap-2 items-center">
                 <select
                   required
-                  className="col-span-6 border border-slate-300 rounded-lg px-2 py-2 text-sm"
+                  className="field-input col-span-6 py-2 text-sm"
                   value={line.productId}
                   onChange={e => handleProductChange(index, e.target.value)}
                 >
@@ -357,7 +400,7 @@ export const PurchaseOrders = () => {
                 <input
                   type="number"
                   min={1}
-                  className="col-span-2 border border-slate-300 rounded-lg px-2 py-2 text-sm"
+                  className="field-input col-span-2 py-2 text-sm"
                   value={line.quantity}
                   onChange={e => {
                     const next = [...lines];
@@ -369,7 +412,7 @@ export const PurchaseOrders = () => {
                   type="number"
                   min={0}
                   step="0.01"
-                  className="col-span-3 border border-slate-300 rounded-lg px-2 py-2 text-sm"
+                  className="field-input col-span-3 py-2 text-sm"
                   value={line.unitPrice}
                   onChange={e => {
                     const next = [...lines];
@@ -379,29 +422,27 @@ export const PurchaseOrders = () => {
                 />
                 <button
                   type="button"
-                  className="col-span-1 text-red-500 text-sm"
+                  className="col-span-1 text-rose-500 flex justify-center rounded-lg p-1.5 hover:bg-rose-50 disabled:opacity-50"
                   onClick={() => setLines(lines.filter((_, i) => i !== index))}
                   disabled={lines.length === 1}
                 >
-                  ×
+                  <Trash2 size={16} />
                 </button>
               </div>
             ))}
             <button
               type="button"
-              className="text-sm text-blue-600"
+              className="text-sm text-brand-600 hover:underline"
               onClick={() => setLines([...lines, { key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 }])}
             >
               + Satır ekle
             </button>
           </div>
-          <button
-            type="submit"
-            disabled={createMutation.isPending || updateMutation.isPending}
-            className="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
-          >
-            Kaydet
-          </button>
+          <ModalFormFooter
+            onCancel={() => { setIsFormOpen(false); resetForm(); }}
+            submitLabel={editingId ? 'Güncelle' : 'Kaydet'}
+            isSubmitting={createMutation.isPending || updateMutation.isPending}
+          />
         </form>
       </Modal>
 
@@ -415,9 +456,9 @@ export const PurchaseOrders = () => {
             {
               onSuccess: (data) => {
                 setReceiveId(null);
-                alert(`Mal kabul irsaliyesi: ${data.lastReceivedInvoiceNumber ?? '—'}. Depo Onayı’ndan stok girişi yapın.`);
+                toast.success(`Mal kabul irsaliyesi: ${data.lastReceivedInvoiceNumber ?? '—'}. Depo Onayı’ndan stok girişi yapın.`);
               },
-              onError: err => alert(getErrorMessage(err)),
+              onError: err => toast.apiError(err),
             }
           );
         }}
@@ -437,7 +478,7 @@ function OrderDetailModal({ orderId, onClose }: { orderId: string | null; onClos
       title={order ? `Sipariş: ${order.orderNumber}` : 'Sipariş detayı'}
       maxWidthClass="max-w-3xl"
     >
-      {isLoading && <div className="text-slate-500 py-4">Yükleniyor...</div>}
+      {isLoading && <LoadingBlock rows={5} />}
       {order && (
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
@@ -447,9 +488,7 @@ function OrderDetailModal({ orderId, onClose }: { orderId: string | null; onClos
             </div>
             <div>
               <div className="text-xs text-slate-500">Durum</div>
-              <span className={`px-2 py-0.5 rounded text-xs font-semibold ${statusBadge(order.status)}`}>
-                {statusLabel(order.status)}
-              </span>
+              <StatusBadge tone={statusTone(order.status)}>{statusLabel(order.status)}</StatusBadge>
             </div>
             {order.warehouseName && (
               <div>
@@ -458,7 +497,7 @@ function OrderDetailModal({ orderId, onClose }: { orderId: string | null; onClos
               </div>
             )}
           </div>
-          <div className="border border-slate-200 rounded-lg overflow-hidden">
+          <div className="card overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 border-b">
                 <tr>
@@ -506,8 +545,13 @@ function ReceiveModal({
   onReceive: (id: string, lines?: { productId: string; quantity: number }[]) => void;
   isPending: boolean;
 }) {
+  const toast = useToast();
   const { data: order, isLoading } = usePurchaseOrder(orderId);
   const [qtyByProduct, setQtyByProduct] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    setQtyByProduct({});
+  }, [orderId]);
 
   const remainingLines = (order?.lines ?? []).filter(l => l.remainingQuantity > 0);
 
@@ -518,7 +562,7 @@ function ReceiveModal({
       title={order ? `Mal kabul: ${order.orderNumber}` : 'Mal kabul'}
       maxWidthClass="max-w-xl"
     >
-      {isLoading && <div className="text-slate-500 py-4">Yükleniyor...</div>}
+      {isLoading && <LoadingBlock rows={5} />}
       {order && (
         <div className="space-y-4">
           <p className="text-sm text-slate-500">
@@ -536,34 +580,48 @@ function ReceiveModal({
                   min={0}
                   max={l.remainingQuantity}
                   placeholder={`${l.remainingQuantity}`}
-                  className="w-24 border border-slate-300 rounded-lg px-2 py-1.5"
+                  className="field-input w-24 py-1.5"
                   value={qtyByProduct[l.productId] ?? ''}
-                  onChange={e =>
-                    setQtyByProduct({
-                      ...qtyByProduct,
-                      [l.productId]: Number(e.target.value),
-                    })
-                  }
+                  onChange={e => {
+                    const raw = e.target.value;
+                    setQtyByProduct(prev => {
+                      if (raw === '') {
+                        const next = { ...prev };
+                        delete next[l.productId];
+                        return next;
+                      }
+                      return { ...prev, [l.productId]: Number(raw) };
+                    });
+                  }}
                 />
               </div>
             ))}
           </div>
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">
+            <button type="button" onClick={onClose} className="btn-secondary">
               Vazgeç
             </button>
             <button
               type="button"
               disabled={isPending || remainingLines.length === 0}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
+              className="btn-primary"
               onClick={() => {
-                const partial = remainingLines
+                const touched = remainingLines.filter(l => Object.prototype.hasOwnProperty.call(qtyByProduct, l.productId));
+                if (touched.length === 0) {
+                  onReceive(order.id, undefined);
+                  return;
+                }
+                const partial = touched
                   .map(l => ({
                     productId: l.productId,
                     quantity: qtyByProduct[l.productId],
                   }))
                   .filter(l => l.quantity > 0);
-                onReceive(order.id, partial.length > 0 ? partial : undefined);
+                if (partial.length === 0) {
+                  toast.error('Kabul için en az bir pozitif miktar girin.');
+                  return;
+                }
+                onReceive(order.id, partial);
               }}
             >
               Kabul et

@@ -1,14 +1,19 @@
 import { useState } from 'react';
-import { Plus, Pencil, UserCog } from 'lucide-react';
+import { Plus, Pencil } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
 import { useCreateUser, useUpdateUser, useUserRoles, useUsers } from '../hooks/useUsers';
-import { getErrorMessage } from '../services/api';
+import { useToast } from '../components/feedback';
 import { roleLabels } from '../auth/roles';
 import type { TenantUser } from '../types';
 
 const emptyCreate = { fullName: '', email: '', password: '', role: 'Sales' };
 
 export const UserList = () => {
+  const toast = useToast();
   const { data: users, isLoading, isError } = useUsers();
   const { data: roles } = useUserRoles();
   const createMutation = useCreateUser();
@@ -31,7 +36,7 @@ export const UserList = () => {
         setCreateOpen(false);
         setCreateForm(emptyCreate);
       },
-      onError: err => alert(getErrorMessage(err, 'Kullanıcı oluşturulamadı.')),
+      onError: err => toast.apiError(err, 'Kullanıcı oluşturulamadı.'),
     });
   };
 
@@ -42,126 +47,115 @@ export const UserList = () => {
       { id: editing.id, data: editForm },
       {
         onSuccess: () => setEditing(null),
-        onError: err => alert(getErrorMessage(err, 'Kullanıcı güncellenemedi.')),
+        onError: err => toast.apiError(err, 'Kullanıcı güncellenemedi.'),
       }
     );
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Kullanıcılar yükleniyor...</div>;
-  if (isError) return <div className="text-xl text-red-500">Kullanıcılar yüklenirken hata oluştu.</div>;
-
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800 flex items-center gap-2">
-            <UserCog className="text-blue-600" size={32} />
-            Kullanıcılar
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Aynı firmadaki kullanıcıları ekleyin ve rollerini yönetin.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition shadow-sm"
-        >
-          <Plus size={20} /> Kullanıcı Ekle
-        </button>
-      </div>
+      <PageHeader
+        title="Kullanıcılar"
+        description="Aynı firmadaki kullanıcıları ekleyin ve rollerini yönetin."
+        actions={
+          <button type="button" onClick={() => setCreateOpen(true)} className="btn-primary">
+            <Plus size={18} /> Kullanıcı Ekle
+          </button>
+        }
+      />
 
-      <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-left text-sm text-slate-600">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-800">
-            <tr>
-              <th className="p-4 font-semibold">Ad Soyad</th>
-              <th className="p-4 font-semibold">E-posta</th>
-              <th className="p-4 font-semibold">Rol</th>
-              <th className="p-4 font-semibold">Durum</th>
-              <th className="p-4 font-semibold text-right">İşlem</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {(users ?? []).length === 0 ? (
-              <tr>
-                <td colSpan={5} className="p-8 text-center text-slate-500">
-                  Henüz kullanıcı yok.
-                </td>
-              </tr>
-            ) : (
-              users!.map(u => (
-                <tr key={u.id} className="hover:bg-slate-50">
-                  <td className="p-4 font-medium text-slate-900">{u.fullName}</td>
-                  <td className="p-4">{u.email}</td>
-                  <td className="p-4">
-                    <span className="inline-flex px-2 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-700">
-                      {roleLabels[u.role] ?? u.role}
-                    </span>
-                  </td>
-                  <td className="p-4">
-                    <span
-                      className={`inline-flex px-2 py-1 rounded-md text-xs font-semibold ${
-                        u.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
-                      }`}
-                    >
-                      {u.isActive ? 'Aktif' : 'Pasif'}
-                    </span>
-                  </td>
-                  <td className="p-4 text-right">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(u)}
-                      className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition"
-                      title="Düzenle"
-                    >
-                      <Pencil size={18} />
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        isLoading={isLoading}
+        isError={isError}
+        errorText="Kullanıcılar yüklenirken hata oluştu."
+        emptyText="Henüz kullanıcı yok."
+        searchPlaceholder="Kullanıcı ara…"
+        rows={users ?? []}
+        rowKey={u => u.id}
+        columns={[
+          {
+            id: 'fullName',
+            header: 'Ad Soyad',
+            searchValue: u => u.fullName,
+            cell: u => <span className="font-medium text-slate-900">{u.fullName}</span>,
+          },
+          {
+            id: 'email',
+            header: 'E-posta',
+            searchValue: u => u.email,
+            cell: u => u.email,
+          },
+          {
+            id: 'role',
+            header: 'Rol',
+            cell: u => <StatusBadge tone="blue">{roleLabels[u.role] ?? u.role}</StatusBadge>,
+          },
+          {
+            id: 'status',
+            header: 'Durum',
+            cell: u => (
+              <StatusBadge tone={u.isActive ? 'emerald' : 'slate'}>
+                {u.isActive ? 'Aktif' : 'Pasif'}
+              </StatusBadge>
+            ),
+          },
+          {
+            id: 'actions',
+            header: 'İşlem',
+            className: 'text-right',
+            cell: u => (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => openEdit(u)}
+                  className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                  aria-label="Düzenle"
+                >
+                  <Pencil size={16} />
+                </button>
+              </div>
+            ),
+          },
+        ]}
+      />
 
       <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} title="Yeni Kullanıcı">
         <form onSubmit={handleCreate} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Ad Soyad</label>
+            <label className="field-label">Ad Soyad</label>
             <input
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={createForm.fullName}
               onChange={e => setCreateForm({ ...createForm, fullName: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">E-posta</label>
+            <label className="field-label">E-posta</label>
             <input
               type="email"
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={createForm.email}
               onChange={e => setCreateForm({ ...createForm, email: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Şifre</label>
+            <label className="field-label">Şifre</label>
             <input
               type="password"
               required
               minLength={6}
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={createForm.password}
               onChange={e => setCreateForm({ ...createForm, password: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Rol</label>
+            <label className="field-label">Rol</label>
             <select
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input bg-white"
               value={createForm.role}
               onChange={e => setCreateForm({ ...createForm, role: e.target.value })}
             >
@@ -172,37 +166,30 @@ export const UserList = () => {
               ))}
             </select>
           </div>
-          <div className="pt-2 flex justify-end gap-2">
-            <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">
-              İptal
-            </button>
-            <button
-              type="submit"
-              disabled={createMutation.isPending}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg disabled:opacity-50"
-            >
-              Kaydet
-            </button>
-          </div>
+          <ModalFormFooter
+            onCancel={() => setCreateOpen(false)}
+            submitLabel="Kaydet"
+            isSubmitting={createMutation.isPending}
+          />
         </form>
       </Modal>
 
       <Modal isOpen={!!editing} onClose={() => setEditing(null)} title="Kullanıcıyı Düzenle">
         <form onSubmit={handleUpdate} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Ad Soyad</label>
+            <label className="field-label">Ad Soyad</label>
             <input
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2"
+              className="field-input"
               value={editForm.fullName}
               onChange={e => setEditForm({ ...editForm, fullName: e.target.value })}
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">Rol</label>
+            <label className="field-label">Rol</label>
             <select
               required
-              className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+              className="field-input bg-white"
               value={editForm.role}
               onChange={e => setEditForm({ ...editForm, role: e.target.value })}
             >
@@ -216,24 +203,18 @@ export const UserList = () => {
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input
               type="checkbox"
+              className="rounded border-slate-300 text-brand-600 focus:ring-brand-500/30"
               checked={editForm.isActive}
               onChange={e => setEditForm({ ...editForm, isActive: e.target.checked })}
             />
             Aktif
           </label>
           <p className="text-xs text-slate-500">E-posta değiştirilemez. Pasif kullanıcı giriş yapamaz.</p>
-          <div className="pt-2 flex justify-end gap-2">
-            <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">
-              İptal
-            </button>
-            <button
-              type="submit"
-              disabled={updateMutation.isPending}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg disabled:opacity-50"
-            >
-              Güncelle
-            </button>
-          </div>
+          <ModalFormFooter
+            onCancel={() => setEditing(null)}
+            submitLabel="Güncelle"
+            isSubmitting={updateMutation.isPending}
+          />
         </form>
       </Modal>
     </div>

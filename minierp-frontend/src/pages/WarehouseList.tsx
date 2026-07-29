@@ -1,11 +1,18 @@
 import { useState } from 'react';
-import { Plus, Pencil, Warehouse as WarehouseIcon } from 'lucide-react';
+import { Plus, Pencil } from 'lucide-react';
 import { Modal } from '../components/Modal';
+import { PageHeader } from '../components/PageHeader';
+import { DataTable } from '../components/DataTable';
+import { StatusBadge } from '../components/StatusBadge';
+import { ModalFormFooter } from '../components/ModalFormFooter';
 import { useCreateWarehouse, useUpdateWarehouse, useWarehouses } from '../hooks/useWarehouses';
-import { getErrorMessage } from '../services/api';
+import { useToast } from '../components/feedback';
+import { can } from '../auth/permissions';
 import type { Warehouse } from '../types';
 
 export const WarehouseList = () => {
+  const toast = useToast();
+  const canWrite = can('warehouseWrite');
   const { data: warehouses, isLoading, isError } = useWarehouses();
   const createMutation = useCreateWarehouse();
   const updateMutation = useUpdateWarehouse();
@@ -23,52 +30,78 @@ export const WarehouseList = () => {
     setForm({ code: w.code, name: w.name, isDefault: w.isDefault, isActive: w.isActive });
   };
 
-  if (isLoading) return <div className="text-xl text-slate-600">Depolar yükleniyor...</div>;
-  if (isError) return <div className="text-xl text-red-500">Depolar yüklenirken hata oluştu.</div>;
-
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-800 flex items-center gap-2">
-            <WarehouseIcon className="text-blue-600" size={32} />
-            Depolar
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">Stok lokasyonlarını yönetin. Varsayılan depo onay ve üretimde kullanılır.</p>
-        </div>
-        <button type="button" onClick={openCreate} className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2">
-          <Plus size={20} /> Depo Ekle
-        </button>
-      </div>
+      <PageHeader
+        title="Depolar"
+        description="Stok lokasyonlarını yönetin. Varsayılan depo onay ve üretimde kullanılır."
+        actions={
+          canWrite ? (
+            <button type="button" onClick={openCreate} className="btn-primary">
+              <Plus size={18} /> Depo Ekle
+            </button>
+          ) : undefined
+        }
+      />
 
-      <div className="bg-white shadow-sm rounded-xl border border-slate-200 overflow-hidden">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-slate-50 border-b border-slate-200">
-            <tr>
-              <th className="p-4 font-semibold">Kod</th>
-              <th className="p-4 font-semibold">Ad</th>
-              <th className="p-4 font-semibold">Varsayılan</th>
-              <th className="p-4 font-semibold">Durum</th>
-              <th className="p-4 font-semibold text-right">İşlem</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {(warehouses ?? []).map(w => (
-              <tr key={w.id} className="hover:bg-slate-50">
-                <td className="p-4 font-mono font-medium">{w.code}</td>
-                <td className="p-4">{w.name}</td>
-                <td className="p-4">{w.isDefault ? 'Evet' : '—'}</td>
-                <td className="p-4">{w.isActive ? 'Aktif' : 'Pasif'}</td>
-                <td className="p-4 text-right">
-                  <button type="button" onClick={() => openEdit(w)} className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg">
-                    <Pencil size={18} />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <DataTable
+        isLoading={isLoading}
+        isError={isError}
+        errorText="Depolar yüklenirken hata oluştu."
+        emptyText="Henüz depo eklenmemiş."
+        searchPlaceholder="Depo ara…"
+        rows={warehouses ?? []}
+        rowKey={w => w.id}
+        columns={[
+          {
+            id: 'code',
+            header: 'Kod',
+            searchValue: w => w.code,
+            cell: w => <span className="font-mono font-medium text-slate-900">{w.code}</span>,
+          },
+          {
+            id: 'name',
+            header: 'Ad',
+            searchValue: w => w.name,
+            cell: w => w.name,
+          },
+          {
+            id: 'isDefault',
+            header: 'Varsayılan',
+            cell: w => (w.isDefault ? <StatusBadge tone="blue">Evet</StatusBadge> : '—'),
+          },
+          {
+            id: 'status',
+            header: 'Durum',
+            cell: w => (
+              <StatusBadge tone={w.isActive ? 'emerald' : 'slate'}>
+                {w.isActive ? 'Aktif' : 'Pasif'}
+              </StatusBadge>
+            ),
+          },
+          ...(canWrite
+            ? [
+                {
+                  id: 'actions',
+                  header: 'İşlem',
+                  className: 'text-right',
+                  cell: (w: Warehouse) => (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(w)}
+                        className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
+                        aria-label="Düzenle"
+                      >
+                        <Pencil size={16} />
+                      </button>
+                    </div>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
 
       <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} title="Yeni Depo">
         <form
@@ -79,18 +112,33 @@ export const WarehouseList = () => {
               { code: form.code, name: form.name, isDefault: form.isDefault },
               {
                 onSuccess: () => setCreateOpen(false),
-                onError: err => alert(getErrorMessage(err, 'Depo oluşturulamadı.')),
+                onError: err => toast.apiError(err, 'Depo oluşturulamadı.'),
               }
             );
           }}
         >
-          <input required placeholder="Kod" className="w-full border rounded-lg px-3 py-2" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} />
-          <input required placeholder="Ad" className="w-full border rounded-lg px-3 py-2" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isDefault} onChange={e => setForm({ ...form, isDefault: e.target.checked })} /> Varsayılan depo</label>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setCreateOpen(false)} className="px-4 py-2 text-slate-600">İptal</button>
-            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded-lg">Kaydet</button>
+          <div>
+            <label className="field-label">Kod</label>
+            <input required className="field-input" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} />
           </div>
+          <div>
+            <label className="field-label">Ad</label>
+            <input required className="field-input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="rounded border-slate-300 text-brand-600 focus:ring-brand-500/30"
+              checked={form.isDefault}
+              onChange={e => setForm({ ...form, isDefault: e.target.checked })}
+            />
+            Varsayılan depo
+          </label>
+          <ModalFormFooter
+            onCancel={() => setCreateOpen(false)}
+            submitLabel="Kaydet"
+            isSubmitting={createMutation.isPending}
+          />
         </form>
       </Modal>
 
@@ -104,19 +152,42 @@ export const WarehouseList = () => {
               { id: editing.id, data: form },
               {
                 onSuccess: () => setEditing(null),
-                onError: err => alert(getErrorMessage(err, 'Depo güncellenemedi.')),
+                onError: err => toast.apiError(err, 'Depo güncellenemedi.'),
               }
             );
           }}
         >
-          <input required className="w-full border rounded-lg px-3 py-2" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} />
-          <input required className="w-full border rounded-lg px-3 py-2" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isDefault} onChange={e => setForm({ ...form, isDefault: e.target.checked })} /> Varsayılan</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isActive} onChange={e => setForm({ ...form, isActive: e.target.checked })} /> Aktif</label>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setEditing(null)} className="px-4 py-2 text-slate-600">İptal</button>
-            <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded-lg">Güncelle</button>
+          <div>
+            <label className="field-label">Kod</label>
+            <input required className="field-input" value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} />
           </div>
+          <div>
+            <label className="field-label">Ad</label>
+            <input required className="field-input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          </div>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="rounded border-slate-300 text-brand-600 focus:ring-brand-500/30"
+              checked={form.isDefault}
+              onChange={e => setForm({ ...form, isDefault: e.target.checked })}
+            />
+            Varsayılan
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="rounded border-slate-300 text-brand-600 focus:ring-brand-500/30"
+              checked={form.isActive}
+              onChange={e => setForm({ ...form, isActive: e.target.checked })}
+            />
+            Aktif
+          </label>
+          <ModalFormFooter
+            onCancel={() => setEditing(null)}
+            submitLabel="Güncelle"
+            isSubmitting={updateMutation.isPending}
+          />
         </form>
       </Modal>
     </div>
