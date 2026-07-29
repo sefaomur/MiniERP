@@ -208,6 +208,8 @@ public class ProductionOrderService : IProductionOrderService
         await _unitOfWork.BeginTransactionAsync();
         try
         {
+            var componentCostTotal = 0m;
+
             foreach (var line in order.Lines)
             {
                 var issueQty = ComponentIssueForDelta(line.QuantityPerUnit, delta);
@@ -229,6 +231,7 @@ public class ProductionOrderService : IProductionOrderService
                 };
                 await _lotStockService.ApplyIssueAsync(component, issueMovement);
                 await _movementRepository.AddAsync(issueMovement);
+                componentCostTotal += issueMovement.CostTotal;
             }
 
             var entryLot = finishedProduct.TrackLots
@@ -242,6 +245,8 @@ public class ProductionOrderService : IProductionOrderService
                 Category = StockMovementCategory.Production,
                 Quantity = delta,
                 UnitPrice = finishedProduct.Price,
+                // Mamül maliyeti tüketilen bileşenlerin maliyetinden gelir.
+                UnitCost = delta > 0 ? Math.Round(componentCostTotal / delta, 4) : 0,
                 TaxAmount = 0,
                 LineTotal = delta * finishedProduct.Price,
                 Description = $"Üretim emri {order.OrderNumber} — mamül girişi ({delta} adet)"

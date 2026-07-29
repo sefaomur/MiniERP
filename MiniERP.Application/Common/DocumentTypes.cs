@@ -11,6 +11,8 @@ public static class DocumentTypes
     public const string PurchaseOrder = "ASP";
     public const string ProductionOrder = "URE";
     public const string StockTransfer = "TRS";
+    public const string Collection = "THS";
+    public const string Payment = "ODM";
 }
 
 public static class AuditActions
@@ -33,5 +35,6 @@ public static class AuditEntityTypes
     public const string SalesOrder = "SalesOrder";
     public const string PurchaseOrder = "PurchaseOrder";
     public const string ProductionOrder = "ProductionOrder";
+    public const string Payment = "Payment";
     public const string User = "User";
 }

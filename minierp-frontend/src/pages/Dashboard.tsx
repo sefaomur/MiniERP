@@ -1,5 +1,5 @@
 import { useDashboardKpis, useWeeklySales } from '../hooks/useDashboard';
-import { Package, Users, Truck, DollarSign } from 'lucide-react';
+import { Package, Users, Truck, DollarSign, Wallet, CreditCard } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 export const Dashboard = () => {
@@ -28,8 +28,11 @@ export const Dashboard = () => {
         <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
           <div className="p-3 bg-green-100 text-green-600 rounded-lg"><DollarSign size={24} /></div>
           <div>
-            <p className="text-sm text-slate-500 font-medium">Toplam Stok Değeri</p>
+            <p className="text-sm text-slate-500 font-medium">Stok Maliyet Değeri</p>
             <p className="text-2xl font-bold text-slate-800">₺{data.totalStockValue.toLocaleString('tr-TR')}</p>
+            <p className="text-xs text-slate-400">
+              liste fiyatıyla ₺{data.totalStockSalesValue.toLocaleString('tr-TR')}
+            </p>
           </div>
         </div>
 
@@ -46,6 +49,30 @@ export const Dashboard = () => {
           <div>
             <p className="text-sm text-slate-500 font-medium">Tedarikçiler</p>
             <p className="text-2xl font-bold text-slate-800">{data.totalSuppliers}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+          <div className="p-3 bg-emerald-100 text-emerald-600 rounded-lg"><Wallet size={24} /></div>
+          <div>
+            <p className="text-sm text-slate-500 font-medium">Tahsil Edilecek (Alacak)</p>
+            <p className="text-2xl font-bold text-slate-800">
+              ₺{data.totalReceivables.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+            </p>
+            <p className="text-xs text-slate-400">{data.openReceivableCount} açık satış faturası</p>
+          </div>
+        </div>
+
+        <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-100 flex items-center space-x-4">
+          <div className="p-3 bg-rose-100 text-rose-600 rounded-lg"><CreditCard size={24} /></div>
+          <div>
+            <p className="text-sm text-slate-500 font-medium">Ödenecek (Borç)</p>
+            <p className="text-2xl font-bold text-slate-800">
+              ₺{data.totalPayables.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+            </p>
+            <p className="text-xs text-slate-400">{data.openPayableCount} açık alış faturası</p>
           </div>
         </div>
       </div>

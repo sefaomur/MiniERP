@@ -53,6 +53,8 @@ public class ApplicationDbContext : DbContext
     public DbSet<ProductStock> ProductStocks { get; set; }
     public DbSet<StockTransfer> StockTransfers { get; set; }
     public DbSet<StockTransferLine> StockTransferLines { get; set; }
+    public DbSet<Payment> Payments { get; set; }
+    public DbSet<PaymentAllocation> PaymentAllocations { get; set; }
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -92,6 +94,8 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<ProductStock>().HasQueryFilter(s => s.TenantId == _currentTenantId);
         modelBuilder.Entity<StockTransfer>().HasQueryFilter(t => t.TenantId == _currentTenantId);
         modelBuilder.Entity<StockTransferLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
+        modelBuilder.Entity<Payment>().HasQueryFilter(p => p.TenantId == _currentTenantId);
+        modelBuilder.Entity<PaymentAllocation>().HasQueryFilter(a => a.TenantId == _currentTenantId);
 
         modelBuilder.Entity<Product>()
             .HasIndex(p => new { p.TenantId, p.Sku })
@@ -490,6 +494,37 @@ public class ApplicationDbContext : DbContext
             .HasForeignKey(l => l.ProductId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        modelBuilder.Entity<Payment>()
+            .HasIndex(p => new { p.TenantId, p.PaymentNumber })
+            .IsUnique();
+
+        modelBuilder.Entity<Payment>()
+            .HasOne(p => p.Customer)
+            .WithMany()
+            .HasForeignKey(p => p.CustomerId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Payment>()
+            .HasMany(p => p.Allocations)
+            .WithOne(a => a.Payment)
+            .HasForeignKey(a => a.PaymentId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<Payment>()
+            .Property(p => p.ReferenceNumber)
+            .HasMaxLength(64);
+
+        // Mahsubu olan fatura silinmeye çalışılırsa engellensin.
+        modelBuilder.Entity<PaymentAllocation>()
+            .HasOne(a => a.Invoice)
+            .WithMany()
+            .HasForeignKey(a => a.InvoiceId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<PaymentAllocation>()
+            .HasIndex(a => new { a.PaymentId, a.InvoiceId })
+            .IsUnique();
+
         modelBuilder.Entity<StockMovementLot>()
             .HasOne(l => l.StockMovement)
             .WithMany(m => m.Lots)
@@ -535,15 +570,23 @@ public class ApplicationDbContext : DbContext
             b.Property(i => i.SubTotal).HasPrecision(18, 2);
             b.Property(i => i.TaxTotal).HasPrecision(18, 2);
             b.Property(i => i.GrandTotal).HasPrecision(18, 2);
+            b.Property(i => i.PaidAmount).HasPrecision(18, 2);
         });
+        modelBuilder.Entity<Payment>()
+            .Property(p => p.Amount).HasPrecision(18, 2);
+        modelBuilder.Entity<PaymentAllocation>()
+            .Property(a => a.Amount).HasPrecision(18, 2);
         modelBuilder.Entity<InvoiceLine>(b =>
         {
             b.Property(l => l.UnitPrice).HasPrecision(18, 2);
             b.Property(l => l.TaxAmount).HasPrecision(18, 2);
             b.Property(l => l.LineTotal).HasPrecision(18, 2);
         });
+        modelBuilder.Entity<ProductStock>()
+            .Property(s => s.AverageCost).HasPrecision(18, 4);
         modelBuilder.Entity<StockMovement>(b =>
         {
+            b.Property(m => m.UnitCost).HasPrecision(18, 4);
             b.Property(m => m.UnitPrice).HasPrecision(18, 2);
             b.Property(m => m.TaxAmount).HasPrecision(18, 2);
             b.Property(m => m.LineTotal).HasPrecision(18, 2);

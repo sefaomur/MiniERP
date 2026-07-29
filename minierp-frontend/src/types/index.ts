@@ -125,8 +125,13 @@ export interface Customer {
 export interface DashboardKpi {
   totalProducts: number;
   totalStockValue: number;
+  totalStockSalesValue: number;
   totalCustomers: number;
   totalSuppliers: number;
+  totalReceivables: number;
+  totalPayables: number;
+  openReceivableCount: number;
+  openPayableCount: number;
 }
 
 export interface WeeklySales {
@@ -401,6 +406,8 @@ export interface Invoice {
   subTotal: number;
   taxTotal: number;
   grandTotal: number;
+  paidAmount: number;
+  remainingAmount: number;
   description?: string | null;
   sourceWaybillId?: string | null;
   sourceWaybillNumber?: string | null;
@@ -647,6 +654,147 @@ export interface PlanningResult {
   generatedAt: string;
   salesOrderCount: number;
   suggestions: PlanningSuggestion[];
+}
+
+export interface StockValuationLine {
+  productId: string;
+  productName: string;
+  sku: string;
+  warehouseId: string;
+  warehouseName: string;
+  quantity: number;
+  averageCost: number;
+  stockValue: number;
+  salesPrice: number;
+  potentialRevenue: number;
+  potentialMargin: number;
+}
+
+export interface StockValuation {
+  totalQuantity: number;
+  totalStockValue: number;
+  totalPotentialRevenue: number;
+  totalPotentialMargin: number;
+  missingCostLineCount: number;
+  lines: StockValuationLine[];
+}
+
+export interface ProfitabilityLine {
+  productId: string;
+  productName: string;
+  sku: string;
+  soldQuantity: number;
+  revenue: number;
+  cost: number;
+  grossMargin: number;
+  marginPercent: number;
+}
+
+export interface Profitability {
+  from: string;
+  to: string;
+  totalRevenue: number;
+  totalCost: number;
+  totalMargin: number;
+  marginPercent: number;
+  lines: ProfitabilityLine[];
+}
+
+export enum PaymentDirection {
+  Incoming = 1, // Müşteriden tahsilat
+  Outgoing = 2  // Tedarikçiye ödeme
+}
+
+export enum PaymentMethod {
+  Cash = 1,
+  BankTransfer = 2,
+  CreditCard = 3,
+  Check = 4,
+  PromissoryNote = 5
+}
+
+export interface PaymentAllocation {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  invoiceGrandTotal: number;
+  amount: number;
+}
+
+export interface Payment {
+  id: string;
+  paymentNumber: string;
+  customerId: string;
+  customerName: string;
+  direction: PaymentDirection;
+  method: PaymentMethod;
+  amount: number;
+  allocatedAmount: number;
+  unallocatedAmount: number;
+  paymentDate: string;
+  referenceNumber?: string | null;
+  description?: string | null;
+  createdAt: string;
+  allocations: PaymentAllocation[];
+}
+
+export interface CreatePaymentAllocationDto {
+  invoiceId: string;
+  amount: number;
+}
+
+export interface CreatePaymentDto {
+  customerId: string;
+  direction: PaymentDirection;
+  method: PaymentMethod;
+  amount: number;
+  paymentDate?: string | null;
+  referenceNumber?: string | null;
+  description?: string | null;
+  allocations?: CreatePaymentAllocationDto[] | null;
+}
+
+export interface OpenInvoice {
+  id: string;
+  invoiceNumber: string;
+  externalInvoiceNumber?: string | null;
+  type: InvoiceType;
+  issueDate: string;
+  grandTotal: number;
+  paidAmount: number;
+  remainingAmount: number;
+}
+
+export interface CustomerBalance {
+  customerId: string;
+  customerName: string;
+  customerType: number;
+  totalInvoiced: number;
+  totalPaid: number;
+  balance: number;
+  openInvoiceCount: number;
+}
+
+export interface CustomerStatementLine {
+  date: string;
+  documentType: string;
+  documentNumber: string;
+  description?: string | null;
+  debit: number;
+  credit: number;
+  runningBalance: number;
+  invoiceId?: string | null;
+  paymentId?: string | null;
+}
+
+export interface CustomerStatement {
+  customerId: string;
+  customerName: string;
+  customerType: number;
+  totalDebit: number;
+  totalCredit: number;
+  balance: number;
+  lines: CustomerStatementLine[];
 }
 
 export enum ProductionOrderStatus {

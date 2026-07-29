@@ -28,6 +28,11 @@ public class Invoice : BaseEntity, IMustHaveTenant
 
     public string? Description { get; set; }
 
+    /// <summary>Tahsilat/ödeme mahsuplarının toplamı; Paid durumu buna göre yönetilir.</summary>
+    public decimal PaidAmount { get; set; }
+
+    public decimal RemainingAmount => Math.Max(0, GrandTotal - PaidAmount);
+
     /// <summary>İrsaliyeden üretilen faturada kaynak irsaliye.</summary>
     public Guid? SourceWaybillId { get; set; }
     public Invoice? SourceWaybill { get; set; }

@@ -147,6 +147,8 @@ public class StockTransferService : IStockTransferService
                     Category = StockMovementCategory.Transfer,
                     Quantity = line.Quantity,
                     UnitPrice = 0,
+                    // Maliyet kaynak depodan taşınır; transfer kâr/zarar üretmez.
+                    UnitCost = issue.UnitCost,
                     TaxAmount = 0,
                     LineTotal = 0,
                     Description = $"Transfer {transfer.TransferNumber} (giriş)"

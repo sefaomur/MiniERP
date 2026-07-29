@@ -137,6 +137,16 @@ export const Invoices = () => {
                     <td className="p-4">{inv.lines.length} kalem</td>
                     <td className="p-4 font-bold text-slate-900">
                       ₺{inv.grandTotal.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                      {inv.documentKind !== DocumentKind.Waybill && inv.paidAmount > 0 && (
+                        <span className="block text-xs font-normal text-slate-500 mt-1">
+                          Tahsil: ₺{inv.paidAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                          {inv.remainingAmount > 0 && (
+                            <span className="text-amber-700">
+                              {' '}· kalan ₺{inv.remainingAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}
+                            </span>
+                          )}
+                        </span>
+                      )}
                     </td>
                     <td className="p-4">
                       <span className={`px-2 py-1 rounded-md text-xs font-semibold ${st?.className ?? ''}`}>
@@ -155,16 +165,18 @@ export const Invoices = () => {
                             <Receipt size={18} />
                           </button>
                         )}
-                        {inv.status === InvoiceStatus.Issued && inv.documentKind !== DocumentKind.Waybill && (
+                        {inv.status === InvoiceStatus.Issued &&
+                          inv.documentKind !== DocumentKind.Waybill &&
+                          inv.paidAmount === 0 && (
                           <button
                             onClick={() => statusMutation.mutate({ id: inv.id, status: InvoiceStatus.Paid })}
-                            title="Ödendi olarak işaretle"
+                            title="Ödendi olarak işaretle (tahsilat kaydı oluşturmaz)"
                             className="p-2 text-emerald-600 hover:bg-emerald-50 rounded-lg transition"
                           >
                             <CheckCircle2 size={18} />
                           </button>
                         )}
-                        {inv.status !== InvoiceStatus.Paid && (
+                        {inv.status !== InvoiceStatus.Paid && inv.paidAmount === 0 && (
                           <button
                             onClick={() => handleDelete(inv.id, inv.invoiceNumber)}
                             className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition"

@@ -44,6 +44,15 @@ public static class RoleNames
     /// <summary>MRP / planlama önerileri.</summary>
     public const string PlanningOps = $"{Admin},{Sales},{Purchasing},{Production}";
 
+    /// <summary>Tahsilat / ödeme kaydı.</summary>
+    public const string PaymentOps = $"{Admin},{Accounting}";
+
+    /// <summary>Maliyet ve kârlılık raporları (maliyet verisi hassastır).</summary>
+    public const string CostReportRead = $"{Admin},{Accounting}";
+
+    /// <summary>Cari bakiye ve ekstre okuma.</summary>
+    public const string PaymentRead = $"{Admin},{Accounting},{Sales},{Purchasing}";
+
     /// <summary>Cari kartlar.</summary>
     public const string CustomerOps = $"{Admin},{Sales},{Purchasing},{Accounting}";
 

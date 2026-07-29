@@ -10,6 +10,13 @@ public interface IInvoiceRepository
     Task AddAsync(Invoice invoice);
     void Delete(Invoice invoice);
     Task<Invoice?> GetBySourceWaybillIdAsync(Guid waybillId);
+
+    /// <summary>Cariye ait mali faturalar (irsaliyeler hariç, taslaklar dahil).</summary>
+    Task<IReadOnlyList<Invoice>> GetByCustomerAsync(Guid customerId);
+
+    /// <summary>Kalanı olan faturalar; en eski tarihli önce.</summary>
+    Task<IReadOnlyList<Invoice>> GetOpenByCustomerAsync(Guid customerId, InvoiceType type);
+
     Task<bool> ExternalNumberExistsAsync(Guid customerId, string externalInvoiceNumber, DocumentKind documentKind);
     Task<bool> SaveChangesAsync();
 }

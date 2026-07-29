@@ -21,6 +21,8 @@ import { UserList } from './pages/UserList';
 import { WarehouseList } from './pages/WarehouseList';
 import { StockTransfers } from './pages/StockTransfers';
 import { Planning } from './pages/Planning';
+import { Payments } from './pages/Payments';
+import { Reports } from './pages/Reports';
 import { Login } from './pages/Login';
 import { canAccessPath, defaultHomePath, getStoredUser } from './auth/roles';
 
@@ -55,6 +57,8 @@ function App() {
             <Route path="/sales" element={<RoleRoute path="/sales" element={<Sales />} />} />
             <Route path="/orders" element={<RoleRoute path="/orders" element={<Orders />} />} />
             <Route path="/planning" element={<RoleRoute path="/planning" element={<Planning />} />} />
+            <Route path="/payments" element={<RoleRoute path="/payments" element={<Payments />} />} />
+            <Route path="/reports" element={<RoleRoute path="/reports" element={<Reports />} />} />
             <Route path="/production-orders" element={<RoleRoute path="/production-orders" element={<ProductionOrders />} />} />
             <Route path="/warehouse" element={<RoleRoute path="/warehouse" element={<Warehouse />} />} />
             <Route path="/warehouses" element={<RoleRoute path="/warehouses" element={<WarehouseList />} />} />

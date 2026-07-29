@@ -19,6 +19,8 @@ import {
   Building,
   ArrowLeftRight,
   GitBranch,
+  Wallet,
+  BarChart3,
 } from 'lucide-react';
 
 export const Roles = {
@@ -59,6 +61,8 @@ export const allMenuItems: MenuItem[] = [
   { path: '/adjustments', icon: <ClipboardCheck size={20} />, label: 'Depo Sayım', roles: [Roles.Admin, Roles.Warehouse] },
   { path: '/movements', icon: <ArrowRightLeft size={20} />, label: 'Ürün Hareketleri', roles: [Roles.Admin, Roles.Warehouse, Roles.Sales, Roles.Purchasing, Roles.Production, Roles.Accounting] },
   { path: '/invoices', icon: <FileText size={20} />, label: 'Faturalandırma', roles: [Roles.Admin, Roles.Sales, Roles.Purchasing, Roles.Accounting] },
+  { path: '/payments', icon: <Wallet size={20} />, label: 'Tahsilat / Ödeme', roles: [Roles.Admin, Roles.Accounting, Roles.Sales, Roles.Purchasing] },
+  { path: '/reports', icon: <BarChart3 size={20} />, label: 'Maliyet / Kâr', roles: [Roles.Admin, Roles.Accounting] },
   { path: '/categories', icon: <FolderTree size={20} />, label: 'Kategoriler', roles: [Roles.Admin] },
   { path: '/attributes', icon: <Tags size={20} />, label: 'Ürün Özellikleri', roles: [Roles.Admin] },
   { path: '/operations', icon: <Wrench size={20} />, label: 'Operasyonlar', roles: [Roles.Admin] },
@@ -87,7 +91,7 @@ export function defaultHomePath(role: string): string {
     case Roles.Purchasing:
       return '/purchase-orders';
     case Roles.Accounting:
-      return '/invoices';
+      return '/payments';
     default:
       return '/';
   }

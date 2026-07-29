@@ -29,6 +29,7 @@ public class LotStockService : ILotStockService
         EnsureWarehouse(movement);
 
         var balance = await GetOrCreateBalanceAsync(product.Id, movement.WarehouseId);
+        ApplyEntryCost(balance, movement);
 
         if (!product.TrackLots)
         {
@@ -96,6 +97,10 @@ public class LotStockService : ILotStockService
                 throw new BusinessRuleException(
                     $"Yetersiz serbest stok (ATP)! Ürün: {product.Name} (Serbest: {available}, İstenen: {movement.Quantity})");
         }
+
+        // Çıkışta ortalama maliyet değişmez; hareket o anki maliyetle damgalanır (COGS).
+        if (movement.UnitCost <= 0)
+            movement.UnitCost = balance.AverageCost;
 
         if (!product.TrackLots)
         {
@@ -210,6 +215,7 @@ public class LotStockService : ILotStockService
                 }
             }
 
+            RemoveEntryCost(balance, movement);
             balance.Quantity -= movement.Quantity;
             product.CurrentStock -= movement.Quantity;
         }
@@ -226,11 +232,55 @@ public class LotStockService : ILotStockService
                 }
             }
 
+            // Çıkış geri alınıyor: stok kendi maliyetiyle geri girer.
+            AddToAverage(balance, movement.Quantity, movement.UnitCost);
             balance.Quantity += movement.Quantity;
             product.CurrentStock += movement.Quantity;
         }
 
         _productRepository.Update(product);
+    }
+
+    /// <summary>Girişin birim maliyetini belirler ve hareketli ortalamayı güncelller.</summary>
+    private static void ApplyEntryCost(ProductStock balance, StockMovement movement)
+    {
+        var entryCost = movement.UnitCost > 0
+            ? movement.UnitCost
+            : movement.UnitPrice > 0
+                ? movement.UnitPrice
+                : balance.AverageCost;
+
+        movement.UnitCost = entryCost;
+        AddToAverage(balance, movement.Quantity, entryCost);
+    }
+
+    private static void AddToAverage(ProductStock balance, int quantity, decimal unitCost)
+    {
+        if (quantity <= 0)
+            return;
+
+        var newQuantity = balance.Quantity + quantity;
+        if (newQuantity <= 0)
+        {
+            balance.AverageCost = unitCost;
+            return;
+        }
+
+        var currentValue = balance.Quantity > 0 ? balance.Quantity * balance.AverageCost : 0m;
+        balance.AverageCost = Math.Round((currentValue + quantity * unitCost) / newQuantity, 4);
+    }
+
+    /// <summary>Girişi geri alırken ortalamayı hareketin maliyetini düşerek yeniden kurar.</summary>
+    private static void RemoveEntryCost(ProductStock balance, StockMovement movement)
+    {
+        var remainingQuantity = balance.Quantity - movement.Quantity;
+        if (remainingQuantity <= 0)
+            return;
+
+        var remainingValue = balance.Quantity * balance.AverageCost - movement.Quantity * movement.UnitCost;
+        balance.AverageCost = remainingValue <= 0
+            ? 0
+            : Math.Round(remainingValue / remainingQuantity, 4);
     }
 
     private static void EnsureWarehouse(StockMovement movement)

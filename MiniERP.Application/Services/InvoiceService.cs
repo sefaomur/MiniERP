@@ -67,6 +67,14 @@ public class InvoiceService : IInvoiceService
         if (invoice.DocumentKind == DocumentKind.Waybill && dto.Status == InvoiceStatus.Paid)
             throw new BusinessRuleException("İrsaliye ödendi olarak işaretlenemez.");
 
+        // Tahsilat kaydı olan faturanın mali durumu elle değiştirilemez; kaynak tahsilat/ödeme belgesidir.
+        if (invoice.PaidAmount > 0 && dto.Status != invoice.Status)
+            throw new BusinessRuleException(
+                invoice.RemainingAmount > 0
+                    ? $"Faturada kısmi tahsilat var (kalan {invoice.RemainingAmount:N2}). " +
+                      "Durum, kalan tutar tahsil edildiğinde otomatik güncellenir."
+                    : "Fatura tahsilat kaydıyla kapatılmış; durumu elle değiştirilemez.");
+
         invoice.Status = dto.Status;
         await _auditService.LogAsync(
             AuditActions.StatusChanged,
@@ -299,6 +307,9 @@ public class InvoiceService : IInvoiceService
         if (invoice.Status == InvoiceStatus.Paid)
             throw new BusinessRuleException("Ödenmiş fatura silinemez.");
 
+        if (invoice.PaidAmount > 0)
+            throw new BusinessRuleException("Faturaya mahsup edilmiş tahsilat/ödeme var; önce ilgili kaydı silin.");
+
         if (invoice.DocumentKind == DocumentKind.Waybill)
         {
             var billing = await _invoiceRepository.GetBySourceWaybillIdAsync(id);
@@ -388,6 +399,8 @@ public class InvoiceService : IInvoiceService
         SubTotal = i.SubTotal,
         TaxTotal = i.TaxTotal,
         GrandTotal = i.GrandTotal,
+        PaidAmount = i.PaidAmount,
+        RemainingAmount = i.RemainingAmount,
         Description = i.Description,
         SourceWaybillId = i.SourceWaybillId,
         SourceWaybillNumber = i.SourceWaybill?.InvoiceNumber,

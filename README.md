@@ -4,12 +4,12 @@ MiniERP, çok kiracılı (Multi-Tenant) mimari standartlarına uygun, Clean Arch
 
 ## Öne Çıkan Özellikler
 
-* **Çoklu depo:** Tenant bazlı depolar; stok `ProductStock` (ürün × depo). Varsayılan depo (ANA) kayıt ve migration ile oluşur. Depolar arası **transfer** (`TRS-…`).
-* **Belge numaralandırma:** Tenant + yıl + belge tipi bazlı sıralı numaralar (`SAT-2026-000001`). Tipler: ALS/AIR (alış), SAT/SIR (satış), SIP (satış siparişi), ASP (satın alma siparişi), URE (üretim), TRS (transfer).
+* **Stok maliyetlendirme:** Depo bazlı **hareketli ortalama maliyet**. Alış girişinde alış fiyatı, üretim girişinde bileşen maliyetlerinin toplamı ortalama maliyeti günceller; çıkış hareketi o anki maliyetle damgalanır (COGS). Depolar arası transfer maliyeti taşır (kâr/zarar üretmez). Dashboard stok değeri maliyetten hesaplanır; **Maliyet / Kâr** raporlarında stok değerleme ve ürün kârlılığı (hasılat − COGS) sunulur.
+* **Belge numaralandırma:** Tenant + yıl + belge tipi bazlı sıralı numaralar (`SAT-2026-000001`). Tipler: ALS/AIR (alış), SAT/SIR (satış), SIP (satış siparişi), ASP (satın alma siparişi), URE (üretim), TRS (transfer), THS (tahsilat), ODM (ödeme).
 * **Audit trail:** Oluşturma, onay, iptal, silme ve kullanıcı değişiklikleri `AuditLogs` tablosuna yazılır. Admin: `GET /api/audit-logs`.
 * **Yetkilendirme (RBAC):** Roller — **Admin**, **Sales**, **Purchasing**, **Warehouse**, **Production**, **Accounting**. Admin, tenant içinden kullanıcı ekleyip rol atar / pasifleştirir. API ve menü rol bazlı kısıtlanır.
 * **Veri İzolasyonu:** Her işletme kayıt sırasında benzersiz bir `TenantId` alır. Tenant bilgisi JWT claim'inden okunur; EF Core Global Query Filters ile veritabanı seviyesinde izolasyon sağlanır.
-* **Dashboard:** Toplam stok değeri, kritik stok uyarıları ve haftalık satış grafiği gibi KPI'lar sunar.
+* **Dashboard:** Toplam stok değeri, tahsil edilecek / ödenecek tutarlar, kritik stok uyarıları ve haftalık satış grafiği gibi KPI'lar sunar.
 * **Stok Yönetimi:** Ana ürün / varyant yapısı, dinamik ürün özellikleri (EAV) ve kategori bazlı ürün yönetimi. Ürün türleri: **Hammadde**, **Yarı mamül**, **Mamül**, **Sarf**. İsteğe bağlı **parti (lot) takibi**: satın alma onayında parti no (+ opsiyonel SKT); satış/üretim çıkışında FEFO; üretim girişi otomatik parti.
 * **Reçete (BOM):** Yarı mamül ve mamül için bileşen listesi tanımlanabilir (hammadde / yarı mamül / sarf). Operasyon adımları (sıra + süre dk) ayrı tanımlanıp reçeteye bağlanır; toplam süre adımların toplamıdır.
 * **Üretim Emirleri:** Reçetesi ve en az bir operasyonu olan ürün için üretim emri. Operasyonlarda **kısmi miktar** bildirilir (ör. 30 montaj, 10 sevkiyat). Son adımda bildirilen miktar kadar bileşen düşer / mamül artar. Sevkiyat ≤ önceki adım ≤ emir miktarı.
@@ -20,6 +20,7 @@ MiniERP, çok kiracılı (Multi-Tenant) mimari standartlarına uygun, Clean Arch
 * **Çoklu Vergi Yönetimi:** KDV, ÖTV ve sabit tutarlı vergiler tenant bazında tanımlanabilir. Varsayılan değerler işlem formuna otomatik gelir ve işlem özelinde değiştirilebilir.
 * **Belge + Stok Ayrımı:** Satış/satın alma belgesi oluşturulunca durum `PendingWarehouse` olur; depocu onaylayınca stok hareketleri yazılır ve durum `Issued` olur. Kesilmiş **satış veya alış** irsaliyesinden fatura (`SAT`/`ALS`) stoksuz oluşturulur.
 * **Cari Yönetimi:** Müşteri ve tedarikçi kayıtları; cariye özel ürün fiyatları tanımlanabilir.
+* **Tahsilat / Ödeme (AR-AP):** Müşteriden tahsilat (`THS`) ve tedarikçiye ödeme (`ODM`). Tutar açık faturalara **otomatik (en eski önce)** veya **elle** mahsup edilir; fatura kalanı sıfırlanınca durumu otomatik `Paid` olur. Mahsup edilmeyen kısım cari **avansı** olarak kalır. Kayıt silinince mahsuplar geri alınır ve fatura yeniden açılır. Cari **bakiye listesi** ve **ekstre** (borç / alacak / yürüyen bakiye) sunulur; Dashboard'da alacak ve borç toplamları görünür.
 * **Kategori & Ürün Özellikleri:** Master data yönetimi frontend üzerinden yapılabilir (Admin rolü gerekir).
 * **Hata Yönetimi:** Özel exception sınıfları ve global middleware ile RFC 7807 uyumlu API hata yanıtları.
 
@@ -116,6 +117,12 @@ Depocu giriş yaptığında **Depo Onayı** (ve yetkili olduğu depo ekranların
 - `POST /api/invoices/{waybillId}/create-from-waybill` — Kesilmiş satış veya alış irsaliyesinden fatura (stoksuz)
 - `POST /api/stockmovements` — Yalnızca depo sayım/düzeltme
 - `GET /api/planning/suggestions` — MRP önerileri (BOM patlatma; Admin/Sales/Purchasing/Production)
+- `GET /api/reports/stock-valuation` — Stok değerleme (hareketli ortalama maliyet; Admin/Accounting)
+- `GET /api/reports/profitability?from=&to=` — Ürün kârlılığı (hasılat − COGS; Admin/Accounting)
+- `GET/POST/DELETE /api/payments` — Tahsilat / ödeme (yazma: Admin/Accounting)
+- `GET /api/payments/balances` — Cari bakiye listesi (faturalanan − ödenen)
+- `GET /api/payments/statement/{customerId}` — Cari ekstre (borç / alacak / yürüyen bakiye)
+- `GET /api/payments/open-invoices/{customerId}?direction=1|2` — Mahsup için kalanı olan faturalar
 - `GET/POST/PUT/DELETE /api/purchase-orders` — Satın alma siparişleri (+ confirm/cancel/receive; kısmi mal kabul)
 - `GET/POST/PUT/DELETE /api/sales-orders` — Satış siparişleri (+ confirm/cancel/fulfill/availability); onayda ATP rezervasyonu
 - `GET/POST/DELETE /api/production-orders` — Üretim emirleri (+ release/cancel)

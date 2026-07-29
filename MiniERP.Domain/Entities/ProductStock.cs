@@ -15,5 +15,10 @@ public class ProductStock : BaseEntity, IMustHaveTenant
     /// <summary>Onaylı sipariş rezervasyonu; ATP = Quantity - ReservedQuantity.</summary>
     public int ReservedQuantity { get; set; }
 
+    /// <summary>Hareketli ortalama birim maliyet; her girişte yeniden hesaplanır.</summary>
+    public decimal AverageCost { get; set; }
+
     public int AvailableQuantity => Quantity - ReservedQuantity;
+
+    public decimal StockValue => Quantity * AverageCost;
 }
