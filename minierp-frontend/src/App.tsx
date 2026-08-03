@@ -8,6 +8,7 @@ import { CommandPalette } from './components/CommandPalette';
 import { Dashboard } from './pages/Dashboard';
 import { ProductList } from './pages/ProductList';
 import { CustomerList } from './pages/CustomerList';
+import { CustomerDetail } from './pages/CustomerDetail';
 import { Purchases } from './pages/Purchases';
 import { PurchaseOrders } from './pages/PurchaseOrders';
 import { Sales } from './pages/Sales';
@@ -20,6 +21,8 @@ import { Warehouse } from './pages/Warehouse';
 import { CategoryList } from './pages/CategoryList';
 import { ProductAttributeList } from './pages/ProductAttributeList';
 import { OperationList } from './pages/OperationList';
+import { WorkCenterList } from './pages/WorkCenterList';
+import { ShopFloor } from './pages/ShopFloor';
 import { TaxDefinitionList } from './pages/TaxDefinitionList';
 import { UserList } from './pages/UserList';
 import { WarehouseList } from './pages/WarehouseList';
@@ -111,6 +114,7 @@ function App() {
           <Route path="/" element={<RoleRoute path="/" element={<Dashboard />} />} />
           <Route path="/products" element={<RoleRoute path="/products" element={<ProductList />} />} />
           <Route path="/customers" element={<RoleRoute path="/customers" element={<CustomerList />} />} />
+          <Route path="/customers/:id" element={<RoleRoute path="/customers" element={<CustomerDetail />} />} />
           <Route path="/purchases" element={<RoleRoute path="/purchases" element={<Purchases />} />} />
           <Route path="/purchase-orders" element={<RoleRoute path="/purchase-orders" element={<PurchaseOrders />} />} />
           <Route path="/sales" element={<RoleRoute path="/sales" element={<Sales />} />} />
@@ -119,6 +123,7 @@ function App() {
           <Route path="/payments" element={<RoleRoute path="/payments" element={<Payments />} />} />
           <Route path="/reports" element={<RoleRoute path="/reports" element={<Reports />} />} />
           <Route path="/production-orders" element={<RoleRoute path="/production-orders" element={<ProductionOrders />} />} />
+          <Route path="/shop-floor" element={<RoleRoute path="/shop-floor" element={<ShopFloor />} />} />
           <Route path="/warehouse" element={<RoleRoute path="/warehouse" element={<Warehouse />} />} />
           <Route path="/warehouses" element={<RoleRoute path="/warehouses" element={<WarehouseList />} />} />
           <Route path="/stock-transfers" element={<RoleRoute path="/stock-transfers" element={<StockTransfers />} />} />
@@ -128,6 +133,7 @@ function App() {
           <Route path="/categories" element={<RoleRoute path="/categories" element={<CategoryList />} />} />
           <Route path="/attributes" element={<RoleRoute path="/attributes" element={<ProductAttributeList />} />} />
           <Route path="/operations" element={<RoleRoute path="/operations" element={<OperationList />} />} />
+          <Route path="/work-centers" element={<RoleRoute path="/work-centers" element={<WorkCenterList />} />} />
           <Route path="/taxes" element={<RoleRoute path="/taxes" element={<TaxDefinitionList />} />} />
           <Route path="/users" element={<RoleRoute path="/users" element={<UserList />} />} />
           <Route path="*" element={<Navigate to={home} replace />} />

@@ -13,7 +13,8 @@ import {
   useCreateProductionFromPlan,
   useCreatePurchaseFromPlan,
 } from '../hooks/usePlanning';
-import { PlanningAction, type PlanningSuggestion } from '../types';
+import { can } from '../auth/permissions';
+import { CustomerType, PlanningAction, type PlanningSuggestion } from '../types';
 
 const productTypeLabel = (t: number) => {
   switch (t) {
@@ -31,14 +32,19 @@ export const Planning = () => {
   const { data, isLoading, isError, refetch, isFetching } = usePlanningSuggestions();
   const createProd = useCreateProductionFromPlan();
   const createPo = useCreatePurchaseFromPlan();
-  const { data: customers } = useCustomers();
+  const canProduce = can('productionOps');
+  const canPurchase = can('purchasingOps');
+  const { data: customers } = useCustomers({ enabled: canPurchase && can('customerRead') });
 
   const [purchaseTarget, setPurchaseTarget] = useState<PlanningSuggestion | null>(null);
   const [supplierId, setSupplierId] = useState('');
   const [unitPrice, setUnitPrice] = useState(0);
 
   const suppliers = useMemo(
-    () => (customers ?? []).filter(c => c.type === 2),
+    () =>
+      (customers ?? []).filter(
+        c => c.type === CustomerType.Supplier || c.type === CustomerType.Both
+      ),
     [customers]
   );
 
@@ -179,6 +185,19 @@ export const Planning = () => {
             cell: s => s.availableQty,
           },
           {
+            id: 'incoming',
+            header: 'Yolda',
+            className: 'text-right',
+            cell: s =>
+              s.incomingQty > 0 ? (
+                <span className="font-medium text-sky-600" title="Açık satın alma / üretim emirlerinden mahsup edildi">
+                  {s.incomingQty}
+                </span>
+              ) : (
+                <span className="text-slate-300">—</span>
+              ),
+          },
+          {
             id: 'required',
             header: 'İhtiyaç',
             className: 'text-right',
@@ -213,17 +232,21 @@ export const Planning = () => {
             cell: s => (
               <div className="flex justify-end">
                 {s.action === PlanningAction.Produce ? (
-                  <button
-                    type="button"
-                    disabled={createProd.isPending}
-                    onClick={() => handleProduce(s)}
-                    className="rounded-lg p-1.5 text-violet-600 hover:bg-violet-50 disabled:opacity-50"
-                    aria-label="Emir aç"
-                    title="Emir aç"
-                  >
-                    <Factory size={16} />
-                  </button>
-                ) : (
+                  canProduce ? (
+                    <button
+                      type="button"
+                      disabled={createProd.isPending}
+                      onClick={() => handleProduce(s)}
+                      className="rounded-lg p-1.5 text-violet-600 hover:bg-violet-50 disabled:opacity-50"
+                      aria-label="Emir aç"
+                      title="Emir aç"
+                    >
+                      <Factory size={16} />
+                    </button>
+                  ) : (
+                    <span className="text-xs text-slate-400">Üretim yetkisi yok</span>
+                  )
+                ) : canPurchase ? (
                   <button
                     type="button"
                     onClick={() => openPurchase(s)}
@@ -233,6 +256,8 @@ export const Planning = () => {
                   >
                     <ShoppingCart size={16} />
                   </button>
+                ) : (
+                  <span className="text-xs text-slate-400">Satın alma yetkisi yok</span>
                 )}
               </div>
             ),
@@ -275,6 +300,11 @@ export const Planning = () => {
                 value={unitPrice}
                 onChange={e => setUnitPrice(Number(e.target.value))}
               />
+              {unitPrice <= 0 && (
+                <p className="mt-1 text-xs text-amber-600">
+                  Fiyat 0 girilirse mal kabulünde ortalama maliyet sıfıra çekilir.
+                </p>
+              )}
             </div>
             <ModalFormFooter
               onCancel={() => setPurchaseTarget(null)}

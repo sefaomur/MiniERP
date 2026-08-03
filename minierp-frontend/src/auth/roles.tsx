@@ -15,6 +15,8 @@ import {
   Wrench,
   ClipboardList,
   Factory,
+  MonitorSmartphone,
+  Gauge,
   UserCog,
   Building,
   ArrowLeftRight,
@@ -65,7 +67,7 @@ export type MenuItem = {
 };
 
 export const allMenuItems: MenuItem[] = [
-  { path: '/', section: 'Genel', icon: <LayoutDashboard size={18} />, label: 'Dashboard', roles: [Roles.Admin, Roles.Sales, Roles.Purchasing, Roles.Production, Roles.Accounting] },
+  { path: '/', section: 'Genel', icon: <LayoutDashboard size={18} />, label: 'Dashboard', roles: [Roles.Admin, Roles.Sales, Roles.Purchasing, Roles.Warehouse, Roles.Production, Roles.Accounting] },
   { path: '/planning', section: 'Genel', icon: <GitBranch size={18} />, label: 'Planlama (MRP)', roles: [Roles.Admin, Roles.Sales, Roles.Purchasing, Roles.Production] },
 
   { path: '/orders', section: 'Satış', icon: <ClipboardList size={18} />, label: 'Satış Siparişleri', roles: [Roles.Admin, Roles.Sales] },
@@ -75,6 +77,7 @@ export const allMenuItems: MenuItem[] = [
   { path: '/purchases', section: 'Satın Alma', icon: <ShoppingCart size={18} />, label: 'Satın Alma Belgeleri', roles: [Roles.Admin, Roles.Purchasing] },
 
   { path: '/production-orders', section: 'Üretim', icon: <Factory size={18} />, label: 'Üretim Emirleri', roles: [Roles.Admin, Roles.Production] },
+  { path: '/shop-floor', section: 'Üretim', icon: <MonitorSmartphone size={18} />, label: 'Atölye Terminali', roles: [Roles.Admin, Roles.Production] },
 
   { path: '/products', section: 'Stok & Depo', icon: <Package size={18} />, label: 'Stok Yönetimi', roles: [Roles.Admin, Roles.Sales, Roles.Purchasing, Roles.Warehouse, Roles.Production, Roles.Accounting] },
   { path: '/movements', section: 'Stok & Depo', icon: <ArrowRightLeft size={18} />, label: 'Ürün Hareketleri', roles: [Roles.Admin, Roles.Warehouse, Roles.Sales, Roles.Purchasing, Roles.Production, Roles.Accounting] },
@@ -91,6 +94,7 @@ export const allMenuItems: MenuItem[] = [
   { path: '/categories', section: 'Tanımlar', icon: <FolderTree size={18} />, label: 'Kategoriler', roles: [Roles.Admin] },
   { path: '/attributes', section: 'Tanımlar', icon: <Tags size={18} />, label: 'Ürün Özellikleri', roles: [Roles.Admin] },
   { path: '/operations', section: 'Tanımlar', icon: <Wrench size={18} />, label: 'Operasyonlar', roles: [Roles.Admin] },
+  { path: '/work-centers', section: 'Tanımlar', icon: <Gauge size={18} />, label: 'İş Merkezleri', roles: [Roles.Admin] },
   { path: '/taxes', section: 'Tanımlar', icon: <BadgePercent size={18} />, label: 'Vergi Tanımları', roles: [Roles.Admin] },
   { path: '/users', section: 'Tanımlar', icon: <UserCog size={18} />, label: 'Kullanıcılar', roles: [Roles.Admin] },
 ];
@@ -111,6 +115,12 @@ export function getGroupedMenuForRole(role: string): { section: MenuSection; ite
 export function getPageMeta(pathname: string): { title: string; section?: MenuSection } {
   const item = allMenuItems.find(m => m.path === pathname);
   if (item) return { title: item.label, section: item.section };
+
+  // Dinamik detay rotaları menüde yok; üst bardaki başlığı eşleştir.
+  if (/^\/customers\/[^/]+$/.test(pathname)) {
+    return { title: 'Cari Detayı', section: 'Finans' };
+  }
+
   return { title: 'MiniERP' };
 }
 
@@ -120,21 +130,8 @@ export function canAccessPath(role: string, path: string): boolean {
   return item.roles.includes(role);
 }
 
-export function defaultHomePath(role: string): string {
-  switch (role) {
-    case Roles.Warehouse:
-      return '/warehouse';
-    case Roles.Production:
-      return '/production-orders';
-    case Roles.Sales:
-      return '/orders';
-    case Roles.Purchasing:
-      return '/purchase-orders';
-    case Roles.Accounting:
-      return '/payments';
-    default:
-      return '/';
-  }
+export function defaultHomePath(_role: string): string {
+  return '/';
 }
 
 export function getStoredUser(): { fullName: string; role: string; tenantId: string } | null {

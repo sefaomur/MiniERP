@@ -14,6 +14,9 @@ const CAPABILITIES = {
   paymentOps: [Roles.Admin, Roles.Accounting],
   customerWrite: [Roles.Admin, Roles.Sales, Roles.Purchasing],
   customerDelete: [Roles.Admin],
+  customerRead: [Roles.Admin, Roles.Sales, Roles.Purchasing, Roles.Accounting],
+  purchasingOps: [Roles.Admin, Roles.Purchasing],
+  productionOps: [Roles.Admin, Roles.Production],
 } as const;
 
 export type Capability = keyof typeof CAPABILITIES;

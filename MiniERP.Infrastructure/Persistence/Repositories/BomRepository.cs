@@ -18,8 +18,12 @@ public class BomRepository : IBomRepository
             .Include(b => b.Product)
             .Include(b => b.Lines)
                 .ThenInclude(l => l.ComponentProduct)
+            .Include(b => b.Lines)
+                .ThenInclude(l => l.BackflushOperation)
             .Include(b => b.Operations)
                 .ThenInclude(o => o.Operation)
+            .Include(b => b.Operations)
+                .ThenInclude(o => o.WorkCenter)
             .FirstOrDefaultAsync(b => b.ProductId == productId);
 
     public async Task<Bom?> GetByIdWithLinesAsync(Guid bomId) =>

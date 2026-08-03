@@ -1,7 +1,9 @@
-import { Calendar, ChevronDown, ChevronUp } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronUp, Eye } from 'lucide-react';
 import { useState } from 'react';
 import { DataTable } from './DataTable';
 import { StatusBadge } from './StatusBadge';
+import { DocumentDetailModal } from './DocumentDetailModal';
+import { DocumentSourceChain } from './DocumentSourceChain';
 import { DocumentKind, InvoiceStatus, InvoiceType, type Invoice } from '../types';
 
 interface DocumentHistoryProps {
@@ -12,10 +14,20 @@ interface DocumentHistoryProps {
   isError?: boolean;
 }
 
-const kindLabel = (kind: DocumentKind) =>
-  kind === DocumentKind.Waybill ? 'İrsaliye' : 'Fatura';
+const kindLabel = (kind: DocumentKind) => {
+  switch (kind) {
+    case DocumentKind.Waybill:
+      return 'İrsaliye';
+    case DocumentKind.CreditNote:
+      return 'Alacak dekontu';
+    case DocumentKind.DebitNote:
+      return 'Borç dekontu';
+    default:
+      return 'Fatura';
+  }
+};
 
-const statusInfo = (status: InvoiceStatus): { text: string; tone: 'amber' | 'blue' | 'emerald' | 'slate' } => {
+const statusInfo = (status: InvoiceStatus): { text: string; tone: 'amber' | 'blue' | 'emerald' | 'slate' | 'rose' } => {
   switch (status) {
     case InvoiceStatus.PendingWarehouse:
       return { text: 'Depo onayı bekliyor', tone: 'amber' };
@@ -23,6 +35,10 @@ const statusInfo = (status: InvoiceStatus): { text: string; tone: 'amber' | 'blu
       return { text: 'Kesildi', tone: 'blue' };
     case InvoiceStatus.Paid:
       return { text: 'Ödendi', tone: 'emerald' };
+    case InvoiceStatus.Cancelled:
+      return { text: 'İptal edildi', tone: 'rose' };
+    case InvoiceStatus.Rejected:
+      return { text: 'Depo reddetti', tone: 'rose' };
     default:
       return { text: 'Taslak', tone: 'slate' };
   }
@@ -36,6 +52,7 @@ export const DocumentHistory = ({
   isError = false,
 }: DocumentHistoryProps) => {
   const [expanded, setExpanded] = useState(true);
+  const [detailId, setDetailId] = useState<string | null>(null);
   const filtered = invoices.filter(i => i.type === type);
 
   return (
@@ -89,8 +106,22 @@ export const DocumentHistory = ({
             {
               id: 'invoiceNumber',
               header: 'Sistem No',
-              searchValue: invoice => invoice.invoiceNumber,
-              cell: invoice => <span className="font-medium text-slate-900">{invoice.invoiceNumber}</span>,
+              searchValue: invoice =>
+                [
+                  invoice.invoiceNumber,
+                  invoice.sourceSalesOrderNumber,
+                  invoice.sourcePurchaseOrderNumber,
+                  invoice.sourceWaybillNumber,
+                  invoice.sourceInvoiceNumber,
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+              cell: invoice => (
+                <>
+                  <span className="font-medium text-slate-900">{invoice.invoiceNumber}</span>
+                  <DocumentSourceChain doc={invoice} />
+                </>
+              ),
             },
             ...(type === InvoiceType.Purchase
               ? [
@@ -132,9 +163,26 @@ export const DocumentHistory = ({
                 </span>
               ),
             },
+            {
+              id: 'actions',
+              header: '',
+              className: 'text-right',
+              cell: (invoice: Invoice) => (
+                <button
+                  type="button"
+                  title="Görüntüle"
+                  onClick={() => setDetailId(invoice.id)}
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                >
+                  <Eye size={16} />
+                </button>
+              ),
+            },
           ]}
         />
       )}
+
+      <DocumentDetailModal invoiceId={detailId} onClose={() => setDetailId(null)} />
     </div>
   );
 };

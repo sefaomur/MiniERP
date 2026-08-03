@@ -18,6 +18,9 @@ public class PlanningSuggestionDto
     /// <summary>Önerilen üretim / satın alma miktarı (eksik).</summary>
     public int Quantity { get; set; }
     public int AvailableQty { get; set; }
+
+    /// <summary>Açık satın alma / üretim emirlerinden bu ihtiyaca mahsup edilen miktar.</summary>
+    public int IncomingQty { get; set; }
     public int RequiredQty { get; set; }
     public Guid? WarehouseId { get; set; }
     public string? WarehouseName { get; set; }

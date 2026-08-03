@@ -38,6 +38,11 @@ public class ReceivePurchaseOrderDtoValidator : AbstractValidator<ReceivePurchas
 {
     public ReceivePurchaseOrderDtoValidator()
     {
+        RuleFor(x => x.ExternalDocumentNumber)
+            .NotEmpty()
+            .WithMessage("Mal kabul için tedarikçi irsaliye numarası zorunludur.")
+            .MaximumLength(100);
+        RuleFor(x => x.Description).MaximumLength(500);
         RuleForEach(x => x.Lines!).ChildRules(line =>
         {
             line.RuleFor(l => l.ProductId).NotEmpty();

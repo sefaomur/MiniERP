@@ -2,6 +2,7 @@ using MiniERP.Application.Common;
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.SalesOrder;
+using MiniERP.Application.DTOs.TaxDefinition;
 using MiniERP.Application.DTOs.TradeDocument;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
@@ -21,6 +22,7 @@ public class SalesOrderService : ISalesOrderService
     private readonly IAuditService _auditService;
     private readonly IWarehouseService _warehouseService;
     private readonly ILotStockService _lotStockService;
+    private readonly ITaxDefaultsService _taxDefaults;
     private readonly IUnitOfWork _unitOfWork;
 
     public SalesOrderService(
@@ -34,8 +36,10 @@ public class SalesOrderService : ISalesOrderService
         IAuditService auditService,
         IWarehouseService warehouseService,
         ILotStockService lotStockService,
+        ITaxDefaultsService taxDefaults,
         IUnitOfWork unitOfWork)
     {
+        _taxDefaults = taxDefaults;
         _orderRepository = orderRepository;
         _customerRepository = customerRepository;
         _productRepository = productRepository;
@@ -52,18 +56,27 @@ public class SalesOrderService : ISalesOrderService
     public async Task<IReadOnlyList<SalesOrderDto>> GetAllAsync()
     {
         var orders = await _orderRepository.GetAllAsync();
-        return orders.Select(MapToDto).ToList();
+        var taxes = await _taxDefaults.GetDefaultDefinitionsAsync(TaxApplicability.Sales);
+        return orders.Select(o => MapToDto(o, taxes)).ToList();
     }
 
     public async Task<SalesOrderDto?> GetByIdAsync(Guid id)
     {
         var order = await _orderRepository.GetByIdAsync(id);
-        return order == null ? null : MapToDto(order);
+        if (order == null)
+            return null;
+
+        var taxes = await _taxDefaults.GetDefaultDefinitionsAsync(TaxApplicability.Sales);
+        return MapToDto(order, taxes);
     }
 
     public async Task<SalesOrderDto> CreateAsync(CreateSalesOrderDto dto)
     {
-        await ValidateCustomerAsync(dto.CustomerId);
+        var customer = await _customerRepository.GetByIdAsync(dto.CustomerId)
+            ?? throw new NotFoundException("Cari bulunamadı.");
+        if (!CustomerRolePolicy.CanBuy(customer.Type))
+            throw new BusinessRuleException("Seçilen cari bir müşteri değil.");
+        EnsurePaymentTermDays(dto.PaymentTermDays);
         var lines = await BuildLinesAsync(dto.Lines);
         Guid? warehouseId = null;
         if (dto.WarehouseId.HasValue)
@@ -74,6 +87,8 @@ public class SalesOrderService : ISalesOrderService
             OrderNumber = await _documentNumbers.NextAsync(DocumentTypes.SalesOrder),
             CustomerId = dto.CustomerId,
             OrderDate = dto.OrderDate?.ToUniversalTime() ?? DateTime.UtcNow,
+            RequestedDeliveryDate = dto.RequestedDeliveryDate?.ToUniversalTime(),
+            PaymentTermDays = dto.PaymentTermDays ?? customer.DefaultPaymentTermDays,
             Status = SalesOrderStatus.Draft,
             Description = dto.Description,
             WarehouseId = warehouseId,
@@ -102,10 +117,13 @@ public class SalesOrderService : ISalesOrderService
             throw new BusinessRuleException("Yalnızca taslak siparişler güncellenebilir.");
 
         await ValidateCustomerAsync(dto.CustomerId);
+        EnsurePaymentTermDays(dto.PaymentTermDays);
         var lines = await BuildLinesAsync(dto.Lines);
 
         order.CustomerId = dto.CustomerId;
         order.OrderDate = dto.OrderDate.ToUniversalTime();
+        order.RequestedDeliveryDate = dto.RequestedDeliveryDate?.ToUniversalTime();
+        order.PaymentTermDays = dto.PaymentTermDays;
         order.Description = dto.Description;
         order.WarehouseId = dto.WarehouseId.HasValue
             ? await _warehouseService.ResolveWarehouseIdAsync(dto.WarehouseId)
@@ -214,7 +232,11 @@ public class SalesOrderService : ISalesOrderService
         if (order.Status == SalesOrderStatus.Cancelled)
             throw new BusinessRuleException("Sipariş zaten iptal edilmiş.");
         if (order.Status == SalesOrderStatus.Fulfilled)
-            throw new BusinessRuleException("Sevk edilmiş sipariş iptal edilemez. Önce irsaliyeyi silin veya depo onayını bekleyin.");
+            throw new BusinessRuleException("Sevk edilmiş sipariş iptal edilemez. Önce sevk irsaliyesini iptal edin.");
+        if (order.Status is SalesOrderStatus.Shipping or SalesOrderStatus.PartiallyFulfilled
+            || order.Lines.Any(l => l.ShippedQuantity > 0))
+            throw new BusinessRuleException(
+                "Sevk irsaliyesi kesilmiş sipariş iptal edilemez. Önce ilgili irsaliyeleri iptal edin.");
 
         await _unitOfWork.BeginTransactionAsync();
         try
@@ -239,17 +261,23 @@ public class SalesOrderService : ISalesOrderService
         return await GetByIdAsync(order.Id) ?? MapToDto(order);
     }
 
-    public async Task<SalesOrderDto> FulfillAsync(Guid id)
+    public async Task<SalesOrderDto> FulfillAsync(Guid id, FulfillSalesOrderDto? dto = null)
     {
         var order = await _orderRepository.GetByIdAsync(id)
             ?? throw new NotFoundException("Sipariş bulunamadı.");
 
-        if (order.Status != SalesOrderStatus.Confirmed)
-            throw new BusinessRuleException("Yalnızca onaylı siparişler sevk edilebilir.");
-        if (order.FulfilledInvoiceId.HasValue)
-            throw new BusinessRuleException("Bu sipariş zaten sevk edilmiş.");
-        if (order.Lines.Count == 0)
-            throw new BusinessRuleException("Siparişte en az bir satır olmalıdır.");
+        if (order.Status is not (SalesOrderStatus.Confirmed
+            or SalesOrderStatus.PartiallyFulfilled
+            or SalesOrderStatus.Shipping))
+            throw new BusinessRuleException(
+                "Yalnızca onaylı veya kısmi sevk sürecindeki siparişler sevk edilebilir.");
+
+        var fulfillPlan = BuildFulfillPlan(order, dto?.Lines);
+        if (fulfillPlan.Count == 0)
+            throw new BusinessRuleException("Sevk edilecek miktar yok.");
+
+        // Siparişte vergi seçimi yok; belgeye tenant'ın varsayılan satış vergileri taşınır.
+        var defaultTaxes = await _taxDefaults.GetDefaultSelectionAsync(TaxApplicability.Sales);
 
         await _unitOfWork.BeginTransactionAsync();
         try
@@ -259,26 +287,38 @@ public class SalesOrderService : ISalesOrderService
                 CustomerId = order.CustomerId,
                 DocumentKind = DocumentKind.Waybill,
                 IssueDate = DateTime.UtcNow,
-                Description = string.IsNullOrWhiteSpace(order.Description)
-                    ? $"Sipariş {order.OrderNumber}"
-                    : $"Sipariş {order.OrderNumber}: {order.Description}",
-                Lines = order.Lines.Select(l => new CreateTradeDocumentLineDto
+                Description = string.IsNullOrWhiteSpace(dto?.Description)
+                    ? (string.IsNullOrWhiteSpace(order.Description)
+                        ? $"Sipariş {order.OrderNumber}"
+                        : $"Sipariş {order.OrderNumber}: {order.Description}")
+                    : dto!.Description,
+                SourceSalesOrderId = order.Id,
+                PaymentTermDays = order.PaymentTermDays,
+                Lines = fulfillPlan.Select(x => new CreateTradeDocumentLineDto
                 {
-                    ProductId = l.ProductId,
-                    Quantity = l.Quantity,
-                    UnitPrice = l.UnitPrice,
-                    Taxes = []
+                    ProductId = x.Line.ProductId,
+                    Quantity = x.Qty,
+                    UnitPrice = x.Line.UnitPrice,
+                    Taxes = defaultTaxes.Select(t => new SelectedTaxDto
+                    {
+                        TaxDefinitionId = t.TaxDefinitionId,
+                        Value = t.Value
+                    }).ToList()
                 }).ToList()
             });
 
-            order.FulfilledInvoiceId = document.InvoiceId;
-            order.Status = SalesOrderStatus.Fulfilled;
+            // Stok yalnızca depo onayında çıkar; burada yalnızca "irsaliyeye alındı" işlenir.
+            foreach (var item in fulfillPlan)
+                item.Line.ShippedQuantity += item.Qty;
+
+            order.LastFulfilledInvoiceId = document.InvoiceId;
+            order.Status = ResolveFulfillmentStatus(order);
             await _auditService.LogAsync(
                 AuditActions.Fulfilled,
                 AuditEntityTypes.SalesOrder,
                 order.Id,
                 order.OrderNumber,
-                $"Sipariş sevk edildi → {document.InvoiceNumber} (rezervasyon depo onayına kadar korunur)");
+                $"Sevk irsaliyesi oluşturuldu → {document.InvoiceNumber} (depo onayı bekliyor, rezervasyon korunur)");
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
         }
@@ -290,6 +330,63 @@ public class SalesOrderService : ISalesOrderService
 
         return await GetByIdAsync(order.Id)
             ?? throw new NotFoundException("Sipariş sevk sonrası okunamadı.");
+    }
+
+    /// <summary>
+    /// Sipariş durumu fiziksel gerçeği izler: "Sevk edildi" yalnızca depo onayı sonrası oluşur.
+    /// </summary>
+    public static SalesOrderStatus ResolveFulfillmentStatus(SalesOrder order)
+    {
+        if (order.Lines.Count > 0 && order.Lines.All(l => l.DeliveredQuantity >= l.Quantity))
+            return SalesOrderStatus.Fulfilled;
+        if (order.Lines.Any(l => l.PendingWarehouseQuantity > 0))
+            return SalesOrderStatus.Shipping;
+        if (order.Lines.Any(l => l.DeliveredQuantity > 0))
+            return SalesOrderStatus.PartiallyFulfilled;
+        return SalesOrderStatus.Confirmed;
+    }
+
+    private static List<(SalesOrderLine Line, int Qty)> BuildFulfillPlan(
+        SalesOrder order,
+        List<FulfillSalesOrderLineDto>? requested)
+    {
+        var plan = new List<(SalesOrderLine Line, int Qty)>();
+
+        if (requested == null || requested.Count == 0)
+        {
+            foreach (var line in order.Lines.Where(l => l.RemainingQuantity > 0))
+                plan.Add((line, line.RemainingQuantity));
+            return plan;
+        }
+
+        var grouped = requested
+            .GroupBy(r => r.ProductId)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+            .ToList();
+
+        foreach (var item in grouped)
+        {
+            if (item.Qty <= 0)
+                throw new BusinessRuleException("Sevk miktarı 0'dan büyük olmalıdır.");
+
+            var remaining = item.Qty;
+            var lines = order.Lines.Where(l => l.ProductId == item.ProductId && l.RemainingQuantity > 0).ToList();
+            if (lines.Count == 0)
+                throw new BusinessRuleException("Seçilen ürün siparişte yok veya kalan miktarı yok.");
+
+            foreach (var line in lines)
+            {
+                if (remaining <= 0) break;
+                var take = Math.Min(line.RemainingQuantity, remaining);
+                plan.Add((line, take));
+                remaining -= take;
+            }
+
+            if (remaining > 0)
+                throw new BusinessRuleException("Sevk miktarı kalan sipariş miktarını aşıyor.");
+        }
+
+        return plan;
     }
 
     public async Task<SalesOrderAvailabilityDto> GetAvailabilityAsync(Guid id)
@@ -378,6 +475,14 @@ public class SalesOrderService : ISalesOrderService
         var customer = await _customerRepository.GetByIdAsync(customerId);
         if (customer == null)
             throw new NotFoundException("Cari bulunamadı.");
+        if (!CustomerRolePolicy.CanBuy(customer.Type))
+            throw new BusinessRuleException("Seçilen cari bir müşteri değil.");
+    }
+
+    private static void EnsurePaymentTermDays(int? days)
+    {
+        if (days is < 0 or > 3650)
+            throw new BusinessRuleException("Vade günü 0–3650 aralığında olmalıdır.");
     }
 
     private async Task<List<SalesOrderLine>> BuildLinesAsync(List<UpsertSalesOrderLineDto> lineDtos)
@@ -411,6 +516,17 @@ public class SalesOrderService : ISalesOrderService
         return lines;
     }
 
+    private static SalesOrderDto MapToDto(
+        SalesOrder order,
+        IReadOnlyList<TaxDefinition> defaultTaxes)
+    {
+        var dto = MapToDto(order);
+        dto.SubTotal = dto.Lines.Sum(l => l.LineTotal);
+        dto.TaxTotal = OrderTaxHelper.EstimateTax(dto.SubTotal, defaultTaxes);
+        dto.GrandTotal = dto.SubTotal + dto.TaxTotal;
+        return dto;
+    }
+
     private static SalesOrderDto MapToDto(SalesOrder order) => new()
     {
         Id = order.Id,
@@ -418,12 +534,14 @@ public class SalesOrderService : ISalesOrderService
         CustomerId = order.CustomerId,
         CustomerName = order.Customer?.Name ?? "Bilinmiyor",
         OrderDate = order.OrderDate,
+        RequestedDeliveryDate = order.RequestedDeliveryDate,
+        PaymentTermDays = order.PaymentTermDays,
         Status = order.Status,
         Description = order.Description,
         WarehouseId = order.WarehouseId,
         WarehouseName = order.Warehouse?.Name,
-        FulfilledInvoiceId = order.FulfilledInvoiceId,
-        FulfilledInvoiceNumber = order.FulfilledInvoice?.InvoiceNumber,
+        LastFulfilledInvoiceId = order.LastFulfilledInvoiceId,
+        LastFulfilledInvoiceNumber = order.LastFulfilledInvoice?.InvoiceNumber,
         Lines = order.Lines.Select(l => new SalesOrderLineDto
         {
             Id = l.Id,
@@ -431,6 +549,10 @@ public class SalesOrderService : ISalesOrderService
             ProductName = l.Product?.Name ?? "Bilinmiyor",
             Sku = l.Product?.Sku ?? "",
             Quantity = l.Quantity,
+            ShippedQuantity = l.ShippedQuantity,
+            DeliveredQuantity = l.DeliveredQuantity,
+            RemainingQuantity = l.RemainingQuantity,
+            PendingWarehouseQuantity = l.PendingWarehouseQuantity,
             ReservedQuantity = l.ReservedQuantity,
             UnitPrice = l.UnitPrice,
             LineTotal = l.Quantity * l.UnitPrice

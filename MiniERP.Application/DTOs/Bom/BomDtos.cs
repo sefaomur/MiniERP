@@ -10,6 +10,8 @@ public class BomLineDto
     public string ComponentSku { get; set; } = string.Empty;
     public ProductType ComponentProductType { get; set; }
     public decimal Quantity { get; set; }
+    public Guid? BackflushOperationId { get; set; }
+    public string? BackflushOperationName { get; set; }
 }
 
 public class BomOperationDto
@@ -17,6 +19,9 @@ public class BomOperationDto
     public Guid Id { get; set; }
     public Guid OperationId { get; set; }
     public string OperationName { get; set; } = string.Empty;
+    public Guid? WorkCenterId { get; set; }
+    public string? WorkCenterCode { get; set; }
+    public string? WorkCenterName { get; set; }
     public int Sequence { get; set; }
     public int DurationMinutes { get; set; }
 }
@@ -36,6 +41,7 @@ public class UpsertBomLineDto
 {
     public Guid ComponentProductId { get; set; }
     public decimal Quantity { get; set; }
+    public Guid? BackflushOperationId { get; set; }
 }
 
 public class UpsertBomOperationDto
@@ -43,6 +49,7 @@ public class UpsertBomOperationDto
     public Guid OperationId { get; set; }
     public int Sequence { get; set; }
     public int DurationMinutes { get; set; }
+    public Guid? WorkCenterId { get; set; }
 }
 
 public class UpsertBomDto

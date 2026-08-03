@@ -21,6 +21,10 @@ public class InvoiceLine : BaseEntity, IMustHaveTenant
 
     public int Quantity { get; set; }
     public decimal UnitPrice { get; set; } // KDV hariç
+
+    /// <summary>Alış faturasında PO birim fiyatı anlık kopyası; 3-way match için.</summary>
+    public decimal? OrderedUnitPrice { get; set; }
+
     public decimal TaxAmount { get; set; }
     public decimal LineTotal { get; set; } // KDV dahil
     public ICollection<InvoiceLineTax> Taxes { get; set; } = new List<InvoiceLineTax>();

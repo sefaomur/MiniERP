@@ -1,4 +1,3 @@
-using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MiniERP.Application.Common;
@@ -14,14 +13,10 @@ namespace MiniERP.API.Controllers;
 public class InvoicesController : ControllerBase
 {
     private readonly IInvoiceService _service;
-    private readonly IValidator<UpdateInvoiceStatusDto> _statusValidator;
 
-    public InvoicesController(
-        IInvoiceService service,
-        IValidator<UpdateInvoiceStatusDto> statusValidator)
+    public InvoicesController(IInvoiceService service)
     {
         _service = service;
-        _statusValidator = statusValidator;
     }
 
     [HttpGet]
@@ -36,15 +31,6 @@ public class InvoicesController : ControllerBase
         return result == null ? NotFound() : Ok(result);
     }
 
-    [HttpPut("{id}/status")]
-    [Authorize(Roles = RoleNames.InvoiceOps)]
-    public async Task<IActionResult> UpdateStatus(Guid id, [FromBody] UpdateInvoiceStatusDto dto)
-    {
-        await _statusValidator.ValidateAndThrowAsync(dto);
-        await _service.UpdateStatusAsync(id, dto);
-        return NoContent();
-    }
-
     [HttpPost("{id}/warehouse-approve")]
     [Authorize(Roles = RoleNames.WarehouseOps)]
     public async Task<IActionResult> ApproveWarehouse(Guid id, [FromBody] ApproveWarehouseDto? dto = null)
@@ -53,11 +39,41 @@ public class InvoicesController : ControllerBase
         return Ok(result);
     }
 
+    /// <summary>Depo malı kabul etmezse belge stok işlemeden reddedilir; sipariş yeniden sevke açılır.</summary>
+    [HttpPost("{id}/warehouse-reject")]
+    [Authorize(Roles = RoleNames.WarehouseOps)]
+    public async Task<IActionResult> RejectWarehouse(Guid id, [FromBody] RejectWarehouseDto dto)
+    {
+        var result = await _service.RejectWarehouseAsync(id, dto);
+        return Ok(result);
+    }
+
+    /// <summary>PO × mal kabul × tedarikçi faturası eşleşme önizlemesi (alış irsaliyesi).</summary>
+    [HttpPost("{waybillId}/match-preview")]
+    [Authorize(Roles = RoleNames.InvoiceOps)]
+    public async Task<IActionResult> PreviewMatch(
+        Guid waybillId,
+        [FromBody] CreateInvoiceFromWaybillDto? dto = null)
+    {
+        var result = await _service.PreviewMatchAsync(waybillId, dto);
+        return Ok(result);
+    }
+
     [HttpPost("{waybillId}/create-from-waybill")]
     [Authorize(Roles = RoleNames.InvoiceOps)]
-    public async Task<IActionResult> CreateFromWaybill(Guid waybillId)
+    public async Task<IActionResult> CreateFromWaybill(
+        Guid waybillId,
+        [FromBody] CreateInvoiceFromWaybillDto? dto = null)
     {
-        var result = await _service.CreateInvoiceFromWaybillAsync(waybillId);
+        var result = await _service.CreateInvoiceFromWaybillAsync(waybillId, dto);
+        return Ok(result);
+    }
+
+    [HttpPost("{id}/cancel")]
+    [Authorize(Roles = RoleNames.InvoiceOps)]
+    public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelInvoiceDto dto)
+    {
+        var result = await _service.CancelAsync(id, dto);
         return Ok(result);
     }
 

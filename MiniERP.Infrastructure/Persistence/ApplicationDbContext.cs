@@ -45,16 +45,20 @@ public class ApplicationDbContext : DbContext
     public DbSet<ProductionOrder> ProductionOrders { get; set; }
     public DbSet<ProductionOrderLine> ProductionOrderLines { get; set; }
     public DbSet<ProductionOrderOperation> ProductionOrderOperations { get; set; }
+    public DbSet<ProductionOrderConfirmation> ProductionOrderConfirmations { get; set; }
     public DbSet<InventoryLot> InventoryLots { get; set; }
     public DbSet<StockMovementLot> StockMovementLots { get; set; }
     public DbSet<DocumentSequence> DocumentSequences { get; set; }
     public DbSet<AuditLog> AuditLogs { get; set; }
     public DbSet<Warehouse> Warehouses { get; set; }
+    public DbSet<WorkCenter> WorkCenters { get; set; }
     public DbSet<ProductStock> ProductStocks { get; set; }
     public DbSet<StockTransfer> StockTransfers { get; set; }
     public DbSet<StockTransferLine> StockTransferLines { get; set; }
     public DbSet<Payment> Payments { get; set; }
     public DbSet<PaymentAllocation> PaymentAllocations { get; set; }
+    public DbSet<TreasuryAccount> TreasuryAccounts { get; set; }
+    public DbSet<AccountReconciliation> AccountReconciliations { get; set; }
 
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -65,6 +69,14 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<Product>().HasQueryFilter(p => p.TenantId == _currentTenantId);
         modelBuilder.Entity<StockMovement>().HasQueryFilter(s => s.TenantId == _currentTenantId);
         modelBuilder.Entity<Customer>().HasQueryFilter(c => c.TenantId == _currentTenantId);
+
+        modelBuilder.Entity<Customer>(b =>
+        {
+            b.Property(c => c.Name).HasMaxLength(150);
+            b.Property(c => c.Address).HasMaxLength(500);
+            b.Property(c => c.City).HasMaxLength(100);
+            b.Property(c => c.CreditLimit).HasPrecision(18, 2);
+        });
         modelBuilder.Entity<User>().HasQueryFilter(u => u.TenantId == _currentTenantId);
         modelBuilder.Entity<Category>().HasQueryFilter(c => c.TenantId == _currentTenantId);
         modelBuilder.Entity<CustomerProductPrice>().HasQueryFilter(cpp => cpp.TenantId == _currentTenantId);
@@ -86,16 +98,20 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<ProductionOrder>().HasQueryFilter(o => o.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductionOrderLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductionOrderOperation>().HasQueryFilter(o => o.TenantId == _currentTenantId);
+        modelBuilder.Entity<ProductionOrderConfirmation>().HasQueryFilter(c => c.TenantId == _currentTenantId);
         modelBuilder.Entity<InventoryLot>().HasQueryFilter(l => l.TenantId == _currentTenantId);
         modelBuilder.Entity<StockMovementLot>().HasQueryFilter(l => l.TenantId == _currentTenantId);
         modelBuilder.Entity<DocumentSequence>().HasQueryFilter(s => s.TenantId == _currentTenantId);
         modelBuilder.Entity<AuditLog>().HasQueryFilter(a => a.TenantId == _currentTenantId);
         modelBuilder.Entity<Warehouse>().HasQueryFilter(w => w.TenantId == _currentTenantId);
+        modelBuilder.Entity<WorkCenter>().HasQueryFilter(w => w.TenantId == _currentTenantId);
         modelBuilder.Entity<ProductStock>().HasQueryFilter(s => s.TenantId == _currentTenantId);
         modelBuilder.Entity<StockTransfer>().HasQueryFilter(t => t.TenantId == _currentTenantId);
         modelBuilder.Entity<StockTransferLine>().HasQueryFilter(l => l.TenantId == _currentTenantId);
         modelBuilder.Entity<Payment>().HasQueryFilter(p => p.TenantId == _currentTenantId);
         modelBuilder.Entity<PaymentAllocation>().HasQueryFilter(a => a.TenantId == _currentTenantId);
+        modelBuilder.Entity<TreasuryAccount>().HasQueryFilter(a => a.TenantId == _currentTenantId);
+        modelBuilder.Entity<AccountReconciliation>().HasQueryFilter(r => r.TenantId == _currentTenantId);
 
         modelBuilder.Entity<Product>()
             .HasIndex(p => new { p.TenantId, p.Sku })
@@ -114,6 +130,10 @@ public class ApplicationDbContext : DbContext
             .IsRowVersion();
 
         modelBuilder.Entity<SalesOrder>()
+            .Property(o => o.RowVersion)
+            .IsRowVersion();
+
+        modelBuilder.Entity<ProductionOrder>()
             .Property(o => o.RowVersion)
             .IsRowVersion();
 
@@ -154,6 +174,26 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<Invoice>()
             .HasIndex(i => i.SourcePurchaseOrderId)
             .HasFilter("[SourcePurchaseOrderId] IS NOT NULL");
+
+        modelBuilder.Entity<Invoice>()
+            .HasOne(i => i.SourceSalesOrder)
+            .WithMany()
+            .HasForeignKey(i => i.SourceSalesOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Invoice>()
+            .HasIndex(i => i.SourceSalesOrderId)
+            .HasFilter("[SourceSalesOrderId] IS NOT NULL");
+
+        modelBuilder.Entity<Invoice>()
+            .HasOne(i => i.SourceInvoice)
+            .WithMany()
+            .HasForeignKey(i => i.SourceInvoiceId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Invoice>()
+            .HasIndex(i => i.SourceInvoiceId)
+            .HasFilter("[SourceInvoiceId] IS NOT NULL");
 
         modelBuilder.Entity<InvoiceLine>()
             .HasIndex(l => l.StockMovementId)
@@ -305,6 +345,12 @@ public class ApplicationDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<BomLine>()
+            .HasOne(l => l.BackflushOperation)
+            .WithMany()
+            .HasForeignKey(l => l.BackflushOperationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<BomLine>()
             .Property(l => l.Quantity)
             .HasPrecision(18, 4);
 
@@ -328,6 +374,12 @@ public class ApplicationDbContext : DbContext
             .HasForeignKey(o => o.OperationId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        modelBuilder.Entity<BomOperation>()
+            .HasOne(o => o.WorkCenter)
+            .WithMany()
+            .HasForeignKey(o => o.WorkCenterId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         modelBuilder.Entity<SalesOrder>()
             .HasIndex(o => new { o.TenantId, o.OrderNumber })
             .IsUnique();
@@ -339,9 +391,9 @@ public class ApplicationDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<SalesOrder>()
-            .HasOne(o => o.FulfilledInvoice)
+            .HasOne(o => o.LastFulfilledInvoice)
             .WithMany()
-            .HasForeignKey(o => o.FulfilledInvoiceId)
+            .HasForeignKey(o => o.LastFulfilledInvoiceId)
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<SalesOrder>()
@@ -421,6 +473,18 @@ public class ApplicationDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<ProductionOrder>()
+            .HasOne(o => o.Warehouse)
+            .WithMany()
+            .HasForeignKey(o => o.WarehouseId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ProductionOrder>()
+            .HasOne(o => o.ParentProductionOrder)
+            .WithMany()
+            .HasForeignKey(o => o.ParentProductionOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ProductionOrder>()
             .HasMany(o => o.Lines)
             .WithOne(l => l.ProductionOrder)
             .HasForeignKey(l => l.ProductionOrderId)
@@ -431,6 +495,57 @@ public class ApplicationDbContext : DbContext
             .WithOne(op => op.ProductionOrder)
             .HasForeignKey(op => op.ProductionOrderId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ProductionOrder>()
+            .HasMany(o => o.Confirmations)
+            .WithOne(c => c.ProductionOrder)
+            .HasForeignKey(c => c.ProductionOrderId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<ProductionOrderConfirmation>()
+            .HasOne(c => c.ProductionOrderOperation)
+            .WithMany()
+            .HasForeignKey(c => c.ProductionOrderOperationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<ProductionOrderConfirmation>()
+            .Property(c => c.ScrapReason)
+            .HasMaxLength(200);
+
+        modelBuilder.Entity<ProductionOrderConfirmation>()
+            .Property(c => c.ReworkReason)
+            .HasMaxLength(200);
+
+        modelBuilder.Entity<ProductionOrderConfirmation>()
+            .HasMany(c => c.StockMovements)
+            .WithOne(m => m.ProductionOrderConfirmation)
+            .HasForeignKey(m => m.ProductionOrderConfirmationId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<StockMovement>()
+            .HasOne(m => m.ProductionOrder)
+            .WithMany()
+            .HasForeignKey(m => m.ProductionOrderId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        // İptal/iade ters kaydı özgün hareketi işaret eder; özgün hareket korunur.
+        modelBuilder.Entity<StockMovement>()
+            .HasOne(m => m.ReversalOfStockMovement)
+            .WithMany()
+            .HasForeignKey(m => m.ReversalOfStockMovementId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<WorkCenter>()
+            .HasIndex(w => new { w.TenantId, w.Code })
+            .IsUnique();
+
+        modelBuilder.Entity<WorkCenter>()
+            .Property(w => w.Code)
+            .HasMaxLength(32);
+
+        modelBuilder.Entity<WorkCenter>()
+            .Property(w => w.CapacityPerHour)
+            .HasPrecision(18, 2);
 
         modelBuilder.Entity<ProductionOrderOperation>()
             .HasIndex(op => new { op.ProductionOrderId, op.Sequence })
@@ -531,6 +646,12 @@ public class ApplicationDbContext : DbContext
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<Payment>()
+            .HasOne(p => p.Account)
+            .WithMany()
+            .HasForeignKey(p => p.AccountId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<Payment>()
             .HasMany(p => p.Allocations)
             .WithOne(a => a.Payment)
             .HasForeignKey(a => a.PaymentId)
@@ -539,6 +660,28 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<Payment>()
             .Property(p => p.ReferenceNumber)
             .HasMaxLength(64);
+
+        modelBuilder.Entity<TreasuryAccount>(b =>
+        {
+            b.Property(a => a.Name).HasMaxLength(100);
+            b.Property(a => a.AccountNumber).HasMaxLength(64);
+            b.Property(a => a.Iban).HasMaxLength(34);
+            b.HasIndex(a => new { a.TenantId, a.Name });
+        });
+
+        modelBuilder.Entity<AccountReconciliation>(b =>
+        {
+            b.Property(r => r.OpeningBalance).HasPrecision(18, 2);
+            b.Property(r => r.ExpectedClosingBalance).HasPrecision(18, 2);
+            b.Property(r => r.SystemClosingBalance).HasPrecision(18, 2);
+            b.Property(r => r.Difference).HasPrecision(18, 2);
+            b.Property(r => r.Notes).HasMaxLength(500);
+            b.HasOne(r => r.Account)
+                .WithMany()
+                .HasForeignKey(r => r.AccountId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasIndex(r => new { r.AccountId, r.PeriodEnd });
+        });
 
         // Mahsubu olan fatura silinmeye çalışılırsa engellensin.
         modelBuilder.Entity<PaymentAllocation>()
@@ -597,6 +740,9 @@ public class ApplicationDbContext : DbContext
             b.Property(i => i.TaxTotal).HasPrecision(18, 2);
             b.Property(i => i.GrandTotal).HasPrecision(18, 2);
             b.Property(i => i.PaidAmount).HasPrecision(18, 2);
+            b.Property(i => i.AppliedToSourceAmount).HasPrecision(18, 2);
+            b.Property(i => i.MatchNote).HasMaxLength(1000);
+            b.Property(i => i.MatchOverrideReason).HasMaxLength(500);
         });
         modelBuilder.Entity<Payment>()
             .Property(p => p.Amount).HasPrecision(18, 2);
@@ -605,6 +751,7 @@ public class ApplicationDbContext : DbContext
         modelBuilder.Entity<InvoiceLine>(b =>
         {
             b.Property(l => l.UnitPrice).HasPrecision(18, 2);
+            b.Property(l => l.OrderedUnitPrice).HasPrecision(18, 2);
             b.Property(l => l.TaxAmount).HasPrecision(18, 2);
             b.Property(l => l.LineTotal).HasPrecision(18, 2);
         });

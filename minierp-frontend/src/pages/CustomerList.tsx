@@ -1,8 +1,9 @@
 // src/pages/CustomerList.tsx
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useProducts } from '../hooks/useProducts'; // 🌟 Ürünleri listelemek için
 import { useCustomerPrices, useCreateCustomerPrice, useDeleteCustomerPrice } from '../hooks/useCustomerPrices'; // 🌟 Özel fiyatlar için
-import { Plus, Trash2, Edit, Building2, User, Tag } from 'lucide-react';
+import { Plus, Trash2, Edit, Building2, User, Tag, Eye } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { PageHeader } from '../components/PageHeader';
 import { DataTable } from '../components/DataTable';
@@ -14,6 +15,7 @@ import type { Customer } from '../types';
 import { useCustomers, useCreateCustomer, useDeleteCustomer, useUpdateCustomer } from '../hooks/useCustomers'; // useUpdateCustomer eklendi
 
 export const CustomerList = () => {
+  const navigate = useNavigate();
   const toast = useToast();
   const confirm = useConfirm();
   const canWrite = can('customerWrite');
@@ -25,11 +27,23 @@ export const CustomerList = () => {
   // Hangi müşteriyi düzenlediğimizi tutan state
   const [editingId, setEditingId] = useState<string | null>(null); // 🌟 YENİ
 
+  const emptyForm = {
+    name: '',
+    taxNumber: '',
+    phone: '',
+    email: '',
+    address: '',
+    city: '',
+    defaultPaymentTermDays: '' as string | number,
+    creditLimit: '' as string | number,
+    type: 1,
+  };
+
   // Modalı kapatıp formu sıfırlayan yardımcı fonksiyon
   const handleCloseModal = () => {
     setIsModalOpen(false);
     setEditingId(null);
-    setFormData({ name: '', taxNumber: '', phone: '', email: '', type: 1 });
+    setFormData(emptyForm);
   };
 
   // 🌟 YENİ: Düzenle butonuna tıklandığında çalışacak fonksiyon
@@ -40,7 +54,11 @@ export const CustomerList = () => {
       taxNumber: customer.taxNumber || '',
       phone: customer.phone || '',
       email: customer.email || '',
-      type: customer.type
+      address: customer.address || '',
+      city: customer.city || '',
+      defaultPaymentTermDays: customer.defaultPaymentTermDays ?? '',
+      creditLimit: customer.creditLimit ?? '',
+      type: customer.type,
     });
     setIsModalOpen(true);
   };
@@ -58,7 +76,7 @@ export const CustomerList = () => {
 
   // Modal ve Form Stateleri
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [formData, setFormData] = useState({ name: '', taxNumber: '', phone: '', email: '', type: 1 });
+  const [formData, setFormData] = useState(emptyForm);
 
   // 🌟 ÖZEL FİYAT STATELERİ
   const [isPriceModalOpen, setIsPriceModalOpen] = useState(false);
@@ -85,16 +103,29 @@ export const CustomerList = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const onError = (err: unknown) => toast.apiError(err);
+    const payload = {
+      name: formData.name,
+      taxNumber: formData.taxNumber || null,
+      phone: formData.phone || null,
+      email: formData.email || null,
+      address: formData.address || null,
+      city: formData.city || null,
+      defaultPaymentTermDays:
+        formData.defaultPaymentTermDays === ''
+          ? null
+          : Number(formData.defaultPaymentTermDays),
+      creditLimit:
+        formData.creditLimit === '' ? null : Number(formData.creditLimit),
+      type: formData.type,
+    };
 
     if (editingId) {
-      // Düzenleme Modu
       updateMutation.mutate(
-        { id: editingId, data: formData },
+        { id: editingId, data: payload },
         { onSuccess: () => handleCloseModal(), onError }
       );
     } else {
-      // Yeni Ekleme Modu
-      createMutation.mutate(formData, {
+      createMutation.mutate(payload, {
         onSuccess: () => handleCloseModal(),
         onError,
       });
@@ -146,6 +177,10 @@ export const CustomerList = () => {
                 <StatusBadge tone="blue">
                   <span className="flex items-center gap-1"><User size={14} /> Müşteri</span>
                 </StatusBadge>
+              ) : c.type === 3 ? (
+                <StatusBadge tone="violet">
+                  <span className="flex items-center gap-1"><Building2 size={14} /> Her ikisi</span>
+                </StatusBadge>
               ) : (
                 <StatusBadge tone="violet">
                   <span className="flex items-center gap-1"><Building2 size={14} /> Tedarikçi</span>
@@ -159,10 +194,29 @@ export const CustomerList = () => {
             cell: c => <span className="font-medium text-slate-900">{c.name}</span>,
           },
           {
+            id: 'city',
+            header: 'Şehir',
+            searchValue: c => c.city,
+            cell: c => c.city || '-',
+          },
+          {
             id: 'phone',
             header: 'Telefon',
             searchValue: c => c.phone,
             cell: c => c.phone || '-',
+          },
+          {
+            id: 'terms',
+            header: 'Vade / Limit',
+            cell: c => (
+              <span className="text-xs text-slate-600">
+                {c.defaultPaymentTermDays != null ? `${c.defaultPaymentTermDays} gün` : '—'}
+                {' · '}
+                {c.creditLimit != null
+                  ? `₺${c.creditLimit.toLocaleString('tr-TR')}`
+                  : 'limitsiz'}
+              </span>
+            ),
           },
           {
             id: 'email',
@@ -176,6 +230,15 @@ export const CustomerList = () => {
             className: 'text-right',
             cell: c => (
               <div className="flex justify-end gap-1">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/customers/${c.id}`)}
+                  title="Cari detayı"
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                  aria-label="Cari detayı"
+                >
+                  <Eye size={16} />
+                </button>
                 {canManagePrices && (
                   <button
                     type="button"
@@ -223,18 +286,25 @@ export const CustomerList = () => {
           {/* (Cari Formu Kodu Kısaltıldı, Yapı Aynı) */}
           <div>
             <label className="field-label">Cari Tipi</label>
-            <div className="flex gap-4">
+            <div className="flex flex-wrap gap-4">
               <label className="flex items-center gap-2 cursor-pointer text-sm text-slate-700">
                 <input type="radio" checked={formData.type === 1} onChange={() => setFormData({ ...formData, type: 1 })} /> Müşteri
               </label>
               <label className="flex items-center gap-2 cursor-pointer text-sm text-slate-700">
                 <input type="radio" checked={formData.type === 2} onChange={() => setFormData({ ...formData, type: 2 })} /> Tedarikçi
               </label>
+              <label className="flex items-center gap-2 cursor-pointer text-sm text-slate-700">
+                <input type="radio" checked={formData.type === 3} onChange={() => setFormData({ ...formData, type: 3 })} /> Her ikisi
+              </label>
             </div>
           </div>
           <div>
             <label className="field-label">Cari Adı / Ünvan</label>
             <input type="text" required className="field-input" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />
+          </div>
+          <div>
+            <label className="field-label">Vergi No</label>
+            <input type="text" className="field-input" value={formData.taxNumber} onChange={(e) => setFormData({ ...formData, taxNumber: e.target.value })} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -245,6 +315,50 @@ export const CustomerList = () => {
               <label className="field-label">E-Posta</label>
               <input type="email" className="field-input" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
             </div>
+          </div>
+          <div>
+            <label className="field-label">Adres</label>
+            <textarea
+              className="field-input"
+              rows={2}
+              value={formData.address}
+              onChange={e => setFormData({ ...formData, address: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="field-label">Şehir</label>
+              <input
+                type="text"
+                className="field-input"
+                value={formData.city}
+                onChange={e => setFormData({ ...formData, city: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="field-label">Varsayılan vade (gün)</label>
+              <input
+                type="number"
+                min={0}
+                max={3650}
+                className="field-input"
+                placeholder="Örn. 30"
+                value={formData.defaultPaymentTermDays}
+                onChange={e => setFormData({ ...formData, defaultPaymentTermDays: e.target.value })}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="field-label">Risk / kredi limiti (₺)</label>
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              className="field-input"
+              placeholder="Boş = limitsiz"
+              value={formData.creditLimit}
+              onChange={e => setFormData({ ...formData, creditLimit: e.target.value })}
+            />
           </div>
           <ModalFormFooter
             onCancel={handleCloseModal}

@@ -13,10 +13,11 @@ public class BomServiceTests
     private readonly Mock<IBomRepository> _bomRepo = new();
     private readonly Mock<IProductRepository> _productRepo = new();
     private readonly Mock<IOperationRepository> _operationRepo = new();
+    private readonly Mock<IWorkCenterRepository> _workCenterRepo = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
     private BomService CreateService() =>
-        new(_bomRepo.Object, _productRepo.Object, _operationRepo.Object, _unitOfWork.Object);
+        new(_bomRepo.Object, _productRepo.Object, _operationRepo.Object, _workCenterRepo.Object, _unitOfWork.Object);
 
     [Fact]
     public async Task UpsertAsync_FinishedProduct_CreatesBom()

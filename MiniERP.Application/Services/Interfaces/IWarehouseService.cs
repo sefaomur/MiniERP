@@ -10,4 +10,5 @@ public interface IWarehouseService
     Task<WarehouseDto> CreateAsync(CreateWarehouseDto dto);
     Task<WarehouseDto> UpdateAsync(Guid id, UpdateWarehouseDto dto);
     Task EnsureDefaultWarehouseAsync(string tenantId);
+    Task EnsureWipWarehouseAsync(string? tenantId = null);
 }

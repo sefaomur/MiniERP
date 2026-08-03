@@ -5,7 +5,7 @@ using MiniERP.Application.Services.Interfaces;
 
 namespace MiniERP.API.Controllers;
 
-[Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing},{RoleNames.Production},{RoleNames.Accounting}")]
+[Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing},{RoleNames.Warehouse},{RoleNames.Production},{RoleNames.Accounting}")]
 [ApiController]
 [Route("api/[controller]")]
 public class DashboardController : ControllerBase
@@ -15,6 +15,13 @@ public class DashboardController : ControllerBase
     public DashboardController(IDashboardService dashboardService)
     {
         _dashboardService = dashboardService;
+    }
+
+    /// <summary>JWT rolüne göre operasyonel dashboard payload'ı.</summary>
+    [HttpGet("me")]
+    public async Task<IActionResult> GetForCurrentUser()
+    {
+        return Ok(await _dashboardService.GetForCurrentUserAsync());
     }
 
     [HttpGet("kpi")]

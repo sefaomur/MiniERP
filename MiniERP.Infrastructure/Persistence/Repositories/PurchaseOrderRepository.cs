@@ -32,6 +32,14 @@ public class PurchaseOrderRepository : IPurchaseOrderRepository
                 .ThenInclude(l => l.Product)
             .FirstOrDefaultAsync(o => o.Id == id);
 
+    public async Task<IReadOnlyList<PurchaseOrder>> GetBySupplierAsync(Guid supplierId) =>
+        await _context.PurchaseOrders
+            .Include(o => o.Lines)
+                .ThenInclude(l => l.Product)
+            .Where(o => o.SupplierId == supplierId)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
+
     public async Task AddAsync(PurchaseOrder order) =>
         await _context.PurchaseOrders.AddAsync(order);
 

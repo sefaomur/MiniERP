@@ -1,6 +1,7 @@
 // src/hooks/useStockMovements.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { invalidateDashboard } from './useDashboard';
 import type { StockMovement, CreateStockMovementDto } from '../types';
 
 export const useStockMovements = () => {
@@ -25,6 +26,7 @@ export const useCreateStockMovement = () => {
       // 🌟 KRİTİK: Hem hareket geçmişini hem de ürün stok miktarlarını güncelle!
       queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      invalidateDashboard(queryClient);
     },
   });
 };

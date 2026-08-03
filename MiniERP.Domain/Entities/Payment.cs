@@ -16,12 +16,21 @@ public class Payment : BaseEntity, IMustHaveTenant
     public PaymentDirection Direction { get; set; }
     public PaymentMethod Method { get; set; } = PaymentMethod.Cash;
 
+    /// <summary>Tahsilat/ödemenin geçtiği kasa veya banka hesabı.</summary>
+    public Guid AccountId { get; set; }
+    public TreasuryAccount? Account { get; set; }
+
     public decimal Amount { get; set; }
     public DateTime PaymentDate { get; set; } = DateTime.UtcNow;
 
     /// <summary>Banka referansı, çek/senet numarası vb.</summary>
     public string? ReferenceNumber { get; set; }
     public string? Description { get; set; }
+
+    /// <summary>Kayıt silinmez; iptal edilir ve mahsupları geri alınır.</summary>
+    public bool IsCancelled { get; set; }
+    public DateTime? CancelledAt { get; set; }
+    public string? CancellationReason { get; set; }
 
     public ICollection<PaymentAllocation> Allocations { get; set; } = new List<PaymentAllocation>();
 

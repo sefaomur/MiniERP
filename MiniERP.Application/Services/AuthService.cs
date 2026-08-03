@@ -18,17 +18,20 @@ public class AuthService : IAuthService
     private readonly IUserRepository _userRepository;
     private readonly ITaxDefinitionRepository _taxDefinitionRepository;
     private readonly IWarehouseRepository _warehouseRepository;
+    private readonly ITreasuryAccountRepository _treasuryAccountRepository;
     private readonly IConfiguration _configuration;
 
     public AuthService(
         IUserRepository userRepository,
         ITaxDefinitionRepository taxDefinitionRepository,
         IWarehouseRepository warehouseRepository,
+        ITreasuryAccountRepository treasuryAccountRepository,
         IConfiguration configuration)
     {
         _userRepository = userRepository;
         _taxDefinitionRepository = taxDefinitionRepository;
         _warehouseRepository = warehouseRepository;
+        _treasuryAccountRepository = treasuryAccountRepository;
         _configuration = configuration;
     }
 
@@ -66,6 +69,20 @@ public class AuthService : IAuthService
             Code = "ANA",
             Name = "Ana Depo",
             IsDefault = true,
+            IsActive = true
+        });
+        await _treasuryAccountRepository.AddAsync(new TreasuryAccount
+        {
+            TenantId = user.TenantId,
+            Name = "Kasa",
+            Type = TreasuryAccountType.Cash,
+            IsActive = true
+        });
+        await _treasuryAccountRepository.AddAsync(new TreasuryAccount
+        {
+            TenantId = user.TenantId,
+            Name = "Banka",
+            Type = TreasuryAccountType.Bank,
             IsActive = true
         });
         await _userRepository.SaveChangesAsync();

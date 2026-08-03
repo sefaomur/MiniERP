@@ -53,7 +53,9 @@ public class TradeDocumentService : ITradeDocumentService
             dto.Description,
             dto.Lines,
             TaxApplicability.Purchase,
-            dto.SourcePurchaseOrderId);
+            dto.SourcePurchaseOrderId,
+            sourceSalesOrderId: null,
+            paymentTermDays: dto.PaymentTermDays);
     }
 
     public Task<TradeDocumentDto> CreateSalesDocumentAsync(CreateSalesDocumentDto dto)
@@ -72,7 +74,9 @@ public class TradeDocumentService : ITradeDocumentService
             dto.Description,
             dto.Lines,
             TaxApplicability.Sales,
-            null);
+            sourcePurchaseOrderId: null,
+            sourceSalesOrderId: dto.SourceSalesOrderId,
+            paymentTermDays: dto.PaymentTermDays);
     }
 
     private async Task<TradeDocumentDto> CreateDocumentAsync(
@@ -87,12 +91,17 @@ public class TradeDocumentService : ITradeDocumentService
         string? description,
         List<CreateTradeDocumentLineDto> lines,
         TaxApplicability taxApplicability,
-        Guid? sourcePurchaseOrderId)
+        Guid? sourcePurchaseOrderId,
+        Guid? sourceSalesOrderId = null,
+        int? paymentTermDays = null)
     {
         var party = await _customerRepository.GetByIdAsync(customerId);
         if (party == null)
             throw new NotFoundException($"{partyLabel} bulunamadı.");
-        if (party.Type != expectedType)
+        var hasExpectedRole = expectedType == CustomerType.Customer
+            ? CustomerRolePolicy.CanBuy(party.Type)
+            : CustomerRolePolicy.CanSupply(party.Type);
+        if (!hasExpectedRole)
             throw new BusinessRuleException($"Seçilen cari bir {partyLabel.ToLower()} değil.");
 
         if (invoiceType == InvoiceType.Purchase && externalInvoiceNumber != null &&
@@ -108,6 +117,7 @@ public class TradeDocumentService : ITradeDocumentService
         await _unitOfWork.BeginTransactionAsync();
         try
         {
+            var issue = issueDate ?? DateTime.UtcNow;
             var invoice = new Invoice
             {
                 InvoiceNumber = await _documentNumbers.NextAsync(invoicePrefix),
@@ -116,9 +126,11 @@ public class TradeDocumentService : ITradeDocumentService
                 Type = invoiceType,
                 DocumentKind = documentKind,
                 Status = InvoiceStatus.PendingWarehouse,
-                IssueDate = issueDate ?? DateTime.UtcNow,
+                IssueDate = issue,
+                DueDate = ResolveDueDate(issue, paymentTermDays, party.DefaultPaymentTermDays),
                 Description = description,
                 SourcePurchaseOrderId = sourcePurchaseOrderId,
+                SourceSalesOrderId = sourceSalesOrderId,
                 Lines = new List<InvoiceLine>()
             };
 
@@ -218,5 +230,11 @@ public class TradeDocumentService : ITradeDocumentService
             await _unitOfWork.RollbackTransactionAsync();
             throw;
         }
+    }
+
+    private static DateTime? ResolveDueDate(DateTime issueDate, int? documentTermDays, int? partyDefaultDays)
+    {
+        var days = documentTermDays ?? partyDefaultDays;
+        return days.HasValue ? issueDate.Date.AddDays(days.Value) : null;
     }
 }

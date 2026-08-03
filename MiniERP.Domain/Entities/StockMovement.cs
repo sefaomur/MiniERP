@@ -34,6 +34,17 @@ public class StockMovement : BaseEntity, IMustHaveTenant
     public decimal LineTotal { get; set; } // KDV dahil satır toplamı
 
     public string? Description { get; set; } // İrsaliye no, notlar vs.
+
+    public Guid? ProductionOrderId { get; set; }
+    public ProductionOrder? ProductionOrder { get; set; }
+
+    public Guid? ProductionOrderConfirmationId { get; set; }
+    public ProductionOrderConfirmation? ProductionOrderConfirmation { get; set; }
+
+    /// <summary>Bu hareket bir iptal/iade ters kaydıysa, geri aldığı özgün hareket.</summary>
+    public Guid? ReversalOfStockMovementId { get; set; }
+    public StockMovement? ReversalOfStockMovement { get; set; }
+
     public ICollection<StockMovementTax> Taxes { get; set; } = new List<StockMovementTax>();
     public ICollection<StockMovementLot> Lots { get; set; } = new List<StockMovementLot>();
 }

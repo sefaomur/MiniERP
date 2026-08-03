@@ -13,6 +13,9 @@ public class BomOperation : BaseEntity, IMustHaveTenant
     public Guid OperationId { get; set; }
     public Operation? Operation { get; set; }
 
+    public Guid? WorkCenterId { get; set; }
+    public WorkCenter? WorkCenter { get; set; }
+
     /// <summary>1-based sıra.</summary>
     public int Sequence { get; set; }
 

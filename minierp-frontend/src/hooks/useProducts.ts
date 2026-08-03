@@ -1,6 +1,7 @@
 // src/hooks/useProducts.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { invalidateDashboard } from './useDashboard';
 import type { Product, CreateProductDto, UpdateProductDto, InventoryLot } from '../types';
 
 // 1. Ürünleri Listeleme (GET)
@@ -36,6 +37,7 @@ export const useCreateProduct = () => {
     // İşlem başarılı olursa, önbellekteki 'products' listesini çöpe at ve arka planda tabloyu otomatik yenile!
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -50,6 +52,7 @@ export const useDeleteProduct = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -66,6 +69,7 @@ export const useUpdateProduct = () => {
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['productLots', variables.id] });
+      invalidateDashboard(queryClient);
     },
   });
 };

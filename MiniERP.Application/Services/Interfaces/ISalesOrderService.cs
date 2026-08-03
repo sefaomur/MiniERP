@@ -11,6 +11,6 @@ public interface ISalesOrderService
     Task DeleteAsync(Guid id);
     Task<SalesOrderDto> ConfirmAsync(Guid id);
     Task<SalesOrderDto> CancelAsync(Guid id);
-    Task<SalesOrderDto> FulfillAsync(Guid id);
+    Task<SalesOrderDto> FulfillAsync(Guid id, FulfillSalesOrderDto? dto = null);
     Task<SalesOrderAvailabilityDto> GetAvailabilityAsync(Guid id);
 }

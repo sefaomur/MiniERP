@@ -14,15 +14,18 @@ namespace MiniERP.API.Controllers;
 public class CustomersController : ControllerBase
 {
     private readonly ICustomerService _customerService;
+    private readonly ICustomerAccountService _customerAccountService;
     private readonly IValidator<CreateCustomerDto> _createValidator;
     private readonly IValidator<UpdateCustomerDto> _updateValidator;
 
     public CustomersController(
         ICustomerService customerService,
+        ICustomerAccountService customerAccountService,
         IValidator<CreateCustomerDto> createValidator,
         IValidator<UpdateCustomerDto> updateValidator)
     {
         _customerService = customerService;
+        _customerAccountService = customerAccountService;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
     }
@@ -36,6 +39,11 @@ public class CustomersController : ControllerBase
         var customer = await _customerService.GetByIdAsync(id);
         return customer == null ? NotFound() : Ok(customer);
     }
+
+    /// <summary>Cariye ait satış, alış, sipariş, fatura ve para hareketlerinin birleşik görünümü.</summary>
+    [HttpGet("{id}/account-detail")]
+    public async Task<IActionResult> GetAccountDetail(Guid id, [FromQuery] DateTime? asOf) =>
+        Ok(await _customerAccountService.GetDetailAsync(id, asOf));
 
     [HttpPost]
     [Authorize(Roles = $"{RoleNames.Admin},{RoleNames.Sales},{RoleNames.Purchasing}")]

@@ -1,17 +1,36 @@
 // src/hooks/useCustomers.ts
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
-import type { Customer, CreateCustomerDto, UpdateCustomerDto } from '../types';
+import type {
+  Customer,
+  CustomerAccountDetail,
+  CreateCustomerDto,
+  UpdateCustomerDto,
+} from '../types';
 
-export const useCustomers = () => {
+export const useCustomers = (options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: ['customers'],
     queryFn: async () => {
       const response = await api.get<Customer[]>('/Customers');
       return response.data;
     },
+    enabled: options?.enabled ?? true,
   });
 };
+
+export const useCustomerAccountDetail = (customerId: string | undefined, asOf: string) =>
+  useQuery({
+    queryKey: ['customerAccountDetail', customerId, asOf],
+    queryFn: async () => {
+      const response = await api.get<CustomerAccountDetail>(
+        `/Customers/${customerId}/account-detail`,
+        { params: { asOf } }
+      );
+      return response.data;
+    },
+    enabled: !!customerId,
+  });
 
 export const useCreateCustomer = () => {
   const queryClient = useQueryClient();
@@ -25,6 +44,7 @@ export const useCreateCustomer = () => {
       // Hem tabloyu hem de Dashboard'daki "Toplam Müşteri" sayısını anında güncelle
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-kpis'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'me'] });
     },
   });
 };
@@ -39,6 +59,7 @@ export const useDeleteCustomer = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customers'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-kpis'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard', 'me'] });
     },
   });
 };

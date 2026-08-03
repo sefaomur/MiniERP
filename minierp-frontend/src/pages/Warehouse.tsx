@@ -1,11 +1,25 @@
 import { useState } from 'react';
 import { Calendar, Eye, FileText } from 'lucide-react';
 import { WarehouseInvoiceDetailModal } from '../components/WarehouseInvoiceDetailModal';
+import { DocumentSourceChain } from '../components/DocumentSourceChain';
 import { PageHeader } from '../components/PageHeader';
 import { DataTable } from '../components/DataTable';
 import { StatusBadge } from '../components/StatusBadge';
 import { useInvoices } from '../hooks/useInvoices';
 import { DocumentKind, InvoiceStatus, InvoiceType } from '../types';
+
+const kindLabel = (kind: DocumentKind) => {
+  switch (kind) {
+    case DocumentKind.Waybill:
+      return { text: 'İrsaliye', tone: 'amber' as const };
+    case DocumentKind.CreditNote:
+      return { text: 'Alacak dekontu', tone: 'emerald' as const };
+    case DocumentKind.DebitNote:
+      return { text: 'Borç dekontu', tone: 'rose' as const };
+    default:
+      return { text: 'Fatura', tone: 'slate' as const };
+  }
+};
 
 export const Warehouse = () => {
   const { data: invoices, isLoading, isError } = useInvoices();
@@ -32,7 +46,16 @@ export const Warehouse = () => {
           {
             id: 'invoiceNumber',
             header: 'Belge No',
-            searchValue: inv => inv.invoiceNumber,
+            searchValue: inv =>
+              [
+                inv.invoiceNumber,
+                inv.externalInvoiceNumber,
+                inv.sourceSalesOrderNumber,
+                inv.sourcePurchaseOrderNumber,
+                inv.sourceWaybillNumber,
+              ]
+                .filter(Boolean)
+                .join(' '),
             cell: inv => (
               <>
                 <span className="flex items-center gap-2 font-mono font-medium text-slate-800">
@@ -44,6 +67,7 @@ export const Warehouse = () => {
                     Tedarikçi: {inv.externalInvoiceNumber}
                   </span>
                 )}
+                <DocumentSourceChain doc={inv} />
               </>
             ),
           },
@@ -60,16 +84,17 @@ export const Warehouse = () => {
           {
             id: 'type',
             header: 'Tür',
-            cell: inv => (
-              <div className="flex flex-col gap-1">
-                <StatusBadge tone={inv.type === InvoiceType.Sales ? 'blue' : 'emerald'}>
-                  {inv.type === InvoiceType.Sales ? 'Satış' : 'Alış'}
-                </StatusBadge>
-                <StatusBadge tone={inv.documentKind === DocumentKind.Waybill ? 'amber' : 'slate'}>
-                  {inv.documentKind === DocumentKind.Waybill ? 'İrsaliye' : 'Fatura'}
-                </StatusBadge>
-              </div>
-            ),
+            cell: inv => {
+              const kind = kindLabel(inv.documentKind);
+              return (
+                <div className="flex flex-col gap-1">
+                  <StatusBadge tone={inv.type === InvoiceType.Sales ? 'blue' : 'emerald'}>
+                    {inv.type === InvoiceType.Sales ? 'Satış' : 'Alış'}
+                  </StatusBadge>
+                  <StatusBadge tone={kind.tone}>{kind.text}</StatusBadge>
+                </div>
+              );
+            },
           },
           {
             id: 'customer',

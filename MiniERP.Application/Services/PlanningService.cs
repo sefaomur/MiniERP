@@ -14,6 +14,8 @@ public class PlanningService : IPlanningService
     private readonly IProductRepository _productRepository;
     private readonly IBomRepository _bomRepository;
     private readonly IProductStockRepository _stockRepository;
+    private readonly IPurchaseOrderRepository _purchaseOrderRepository;
+    private readonly IProductionOrderRepository _productionOrderRepository;
     private readonly IWarehouseService _warehouseService;
 
     public PlanningService(
@@ -21,13 +23,23 @@ public class PlanningService : IPlanningService
         IProductRepository productRepository,
         IBomRepository bomRepository,
         IProductStockRepository stockRepository,
+        IPurchaseOrderRepository purchaseOrderRepository,
+        IProductionOrderRepository productionOrderRepository,
         IWarehouseService warehouseService)
     {
         _salesOrderRepository = salesOrderRepository;
         _productRepository = productRepository;
         _bomRepository = bomRepository;
         _stockRepository = stockRepository;
+        _purchaseOrderRepository = purchaseOrderRepository;
+        _productionOrderRepository = productionOrderRepository;
         _warehouseService = warehouseService;
+    }
+
+    /// <summary>Stok ve açık tedarikten karşılanan miktar; eksik hesabı ikisinin toplamına göre yapılır.</summary>
+    private readonly record struct Allocation(int FromStock, int FromIncoming)
+    {
+        public int Total => FromStock + FromIncoming;
     }
 
     public async Task<PlanningResultDto> GetSuggestionsAsync()
@@ -38,8 +50,19 @@ public class PlanningService : IPlanningService
 
         // Plan çalışması boyunca ATP'yi tüketerek çift sayımı önler
         var remainingAtp = new Dictionary<(Guid ProductId, Guid WarehouseId), int>();
+        var openProductionOrders = await GetOpenProductionOrdersAsync();
+        var incoming = await BuildIncomingSupplyAsync(openProductionOrders);
         var produceAgg = new Dictionary<(Guid ProductId, Guid WarehouseId), PlanningSuggestionDto>();
         var purchaseAgg = new Dictionary<(Guid ProductId, Guid WarehouseId), PlanningSuggestionDto>();
+
+        // Açık üretim emirlerinin bileşen ihtiyacı satış siparişlerinden önce mahsup edilir;
+        // aksi halde serbest ATP fazla görünür ve aynı hammaddeler satış için yeniden önerilir.
+        await ApplyOpenProductionComponentDemandAsync(
+            openProductionOrders,
+            produceAgg,
+            purchaseAgg,
+            remainingAtp,
+            incoming);
 
         foreach (var order in orders)
         {
@@ -53,9 +76,9 @@ public class PlanningService : IPlanningService
                 if (product == null)
                     continue;
 
-                var available = await AllocateAsync(
-                    remainingAtp, product.Id, warehouseId, line.Quantity, line.ReservedQuantity);
-                var shortage = Math.Max(0, line.Quantity - available);
+                var allocation = await AllocateAsync(
+                    remainingAtp, incoming, product.Id, warehouseId, line.Quantity, line.ReservedQuantity);
+                var shortage = Math.Max(0, line.Quantity - allocation.Total);
                 if (shortage <= 0)
                     continue;
 
@@ -63,10 +86,12 @@ public class PlanningService : IPlanningService
                     produceAgg,
                     purchaseAgg,
                     remainingAtp,
+                    incoming,
                     product,
                     shortage,
                     required: line.Quantity,
-                    availableBefore: available,
+                    availableBefore: allocation.FromStock,
+                    incomingUsed: allocation.FromIncoming,
                     warehouseId,
                     warehouse?.Name,
                     order.Id,
@@ -92,14 +117,133 @@ public class PlanningService : IPlanningService
         };
     }
 
+    private async Task<List<ProductionOrder>> GetOpenProductionOrdersAsync() =>
+        (await _productionOrderRepository.GetAllAsync())
+            .Where(o => o.Status is ProductionOrderStatus.Draft
+                or ProductionOrderStatus.Released
+                or ProductionOrderStatus.InProgress)
+            .ToList();
+
+    /// <summary>
+    /// Açık satın alma ve üretim emirlerinin henüz teslim alınmamış kısmı planlanan tedariktir;
+    /// mahsup edilmezse MRP aynı eksiği her çalıştırmada yeniden önerir.
+    /// </summary>
+    private async Task<Dictionary<(Guid ProductId, Guid WarehouseId), int>> BuildIncomingSupplyAsync(
+        IReadOnlyList<ProductionOrder> openProductionOrders)
+    {
+        var incoming = new Dictionary<(Guid ProductId, Guid WarehouseId), int>();
+
+        var purchaseOrders = (await _purchaseOrderRepository.GetAllAsync())
+            .Where(o => o.Status is PurchaseOrderStatus.Draft
+                or PurchaseOrderStatus.Confirmed
+                or PurchaseOrderStatus.PartiallyReceived
+                or PurchaseOrderStatus.AwaitingWarehouse);
+
+        foreach (var order in purchaseOrders)
+        {
+            var warehouseId = await _warehouseService.ResolveWarehouseIdAsync(order.WarehouseId);
+            foreach (var line in order.Lines)
+            {
+                // Depo onayı bekleyen miktar da henüz stokta değildir; "yolda" sayılır.
+                if (line.NotYetStockedQuantity <= 0)
+                    continue;
+                var key = (line.ProductId, warehouseId);
+                incoming[key] = incoming.GetValueOrDefault(key) + line.NotYetStockedQuantity;
+            }
+        }
+
+        if (openProductionOrders.Count > 0)
+        {
+            // Üretim emrinde depo alanı yok; mamül varsayılan depoya girer.
+            var outputWarehouseId = await _warehouseService.ResolveWarehouseIdAsync(null);
+            foreach (var order in openProductionOrders)
+            {
+                var remaining = RemainingFinishedQuantity(order);
+                if (remaining <= 0)
+                    continue;
+                var key = (order.ProductId, outputWarehouseId);
+                incoming[key] = incoming.GetValueOrDefault(key) + remaining;
+            }
+        }
+
+        return incoming;
+    }
+
+    /// <summary>
+    /// Açık üretim emirlerinin henüz tamamlanmamış kısmı için bileşen ihtiyacını ATP'den düşer;
+    /// eksik kalanı satın alma / üretim önerisine çevirir.
+    /// </summary>
+    private async Task ApplyOpenProductionComponentDemandAsync(
+        IReadOnlyList<ProductionOrder> openProductionOrders,
+        Dictionary<(Guid, Guid), PlanningSuggestionDto> produceAgg,
+        Dictionary<(Guid, Guid), PlanningSuggestionDto> purchaseAgg,
+        Dictionary<(Guid, Guid), int> remainingAtp,
+        Dictionary<(Guid, Guid), int> incoming)
+    {
+        if (openProductionOrders.Count == 0)
+            return;
+
+        var warehouseId = await _warehouseService.ResolveWarehouseIdAsync(null);
+        var warehouse = await _warehouseService.GetByIdAsync(warehouseId);
+
+        foreach (var order in openProductionOrders)
+        {
+            var produced = FinishedQuantity(order);
+            if (order.Quantity <= produced || order.Lines.Count == 0)
+                continue;
+
+            var parent = order.Product
+                ?? await _productRepository.GetByIdAsync(order.ProductId);
+
+            foreach (var line in order.Lines)
+            {
+                var componentNeed = ComponentIssueForProgress(
+                    line.QuantityPerUnit, produced, order.Quantity);
+                if (componentNeed <= 0)
+                    continue;
+
+                var component = line.ComponentProduct
+                    ?? await _productRepository.GetByIdAsync(line.ComponentProductId);
+                if (component == null)
+                    continue;
+
+                var allocation = await AllocateAsync(
+                    remainingAtp, incoming, component.Id, warehouseId, componentNeed, ownReserved: 0);
+                var shortage = Math.Max(0, componentNeed - allocation.Total);
+                if (shortage <= 0)
+                    continue;
+
+                await ProcessShortageAsync(
+                    produceAgg,
+                    purchaseAgg,
+                    remainingAtp,
+                    incoming,
+                    component,
+                    shortage,
+                    required: componentNeed,
+                    availableBefore: allocation.FromStock,
+                    incomingUsed: allocation.FromIncoming,
+                    warehouseId,
+                    warehouse?.Name,
+                    order.SalesOrderId,
+                    order.SalesOrder?.OrderNumber,
+                    parent,
+                    depth: 1,
+                    visited: new HashSet<Guid>());
+            }
+        }
+    }
+
     private async Task ProcessShortageAsync(
         Dictionary<(Guid, Guid), PlanningSuggestionDto> produceAgg,
         Dictionary<(Guid, Guid), PlanningSuggestionDto> purchaseAgg,
         Dictionary<(Guid, Guid), int> remainingAtp,
+        Dictionary<(Guid, Guid), int> incoming,
         Product product,
         int shortage,
         int required,
         int availableBefore,
+        int incomingUsed,
         Guid warehouseId,
         string? warehouseName,
         Guid? salesOrderId,
@@ -129,6 +273,7 @@ public class PlanningService : IPlanningService
                 Quantity = shortage,
                 RequiredQty = required,
                 AvailableQty = availableBefore,
+                IncomingQty = incomingUsed,
                 WarehouseId = warehouseId,
                 WarehouseName = warehouseName,
                 SalesOrderId = salesOrderId,
@@ -149,9 +294,9 @@ public class PlanningService : IPlanningService
                     continue;
 
                 var componentNeed = CeilingMul(bomLine.Quantity, shortage);
-                var componentAvailable = await AllocateAsync(
-                    remainingAtp, component.Id, warehouseId, componentNeed, ownReserved: 0);
-                var componentShortage = Math.Max(0, componentNeed - componentAvailable);
+                var componentAllocation = await AllocateAsync(
+                    remainingAtp, incoming, component.Id, warehouseId, componentNeed, ownReserved: 0);
+                var componentShortage = Math.Max(0, componentNeed - componentAllocation.Total);
                 if (componentShortage <= 0)
                     continue;
 
@@ -159,10 +304,12 @@ public class PlanningService : IPlanningService
                     produceAgg,
                     purchaseAgg,
                     remainingAtp,
+                    incoming,
                     component,
                     componentShortage,
                     componentNeed,
-                    componentAvailable,
+                    componentAllocation.FromStock,
+                    componentAllocation.FromIncoming,
                     warehouseId,
                     warehouseName,
                     salesOrderId,
@@ -184,6 +331,7 @@ public class PlanningService : IPlanningService
                 Quantity = shortage,
                 RequiredQty = required,
                 AvailableQty = availableBefore,
+                IncomingQty = incomingUsed,
                 WarehouseId = warehouseId,
                 WarehouseName = warehouseName,
                 SalesOrderId = salesOrderId,
@@ -196,10 +344,12 @@ public class PlanningService : IPlanningService
     }
 
     /// <summary>
-    /// Serbest ATP + satırın kendi rezervasyonu kadar karşılar; serbest stoku plan içinde tüketir.
+    /// Serbest ATP + satırın kendi rezervasyonu kadar karşılar; kalan ihtiyacı açık tedarikten
+    /// mahsup eder. Her iki havuz da plan içinde tüketilir.
     /// </summary>
-    private async Task<int> AllocateAsync(
+    private async Task<Allocation> AllocateAsync(
         Dictionary<(Guid, Guid), int> remainingAtp,
+        Dictionary<(Guid, Guid), int> incoming,
         Guid productId,
         Guid warehouseId,
         int demand,
@@ -217,7 +367,16 @@ public class PlanningService : IPlanningService
         var stillNeed = demand - fromOwn;
         var fromFree = Math.Min(free, stillNeed);
         remainingAtp[key] = free - fromFree;
-        return fromOwn + fromFree;
+        stillNeed -= fromFree;
+
+        var fromIncoming = 0;
+        if (stillNeed > 0 && incoming.TryGetValue(key, out var planned) && planned > 0)
+        {
+            fromIncoming = Math.Min(planned, stillNeed);
+            incoming[key] = planned - fromIncoming;
+        }
+
+        return new Allocation(fromOwn + fromFree, fromIncoming);
     }
 
     private static void AddOrMerge(
@@ -230,6 +389,7 @@ public class PlanningService : IPlanningService
         {
             existing.Quantity += suggestion.Quantity;
             existing.RequiredQty += suggestion.RequiredQty;
+            existing.IncomingQty += suggestion.IncomingQty;
             if (existing.SalesOrderId == null && suggestion.SalesOrderId != null)
             {
                 existing.SalesOrderId = suggestion.SalesOrderId;
@@ -241,6 +401,28 @@ public class PlanningService : IPlanningService
         }
 
         map[key] = suggestion;
+    }
+
+    private static int FinishedQuantity(ProductionOrder order) =>
+        order.Operations
+            .OrderBy(o => o.Sequence)
+            .LastOrDefault()?.CompletedQuantity ?? 0;
+
+    private static int RemainingFinishedQuantity(ProductionOrder order) =>
+        Math.Max(0, order.Quantity - FinishedQuantity(order));
+
+    /// <summary>
+    /// Kesirli reçetelerde parçalı bildirimin toplam sarfiyatı, kümülatif Ceiling farkına göre hesaplanır
+    /// (ProductionOrderService ile aynı formül).
+    /// </summary>
+    private static int ComponentIssueForProgress(decimal quantityPerUnit, int finishedBefore, int finishedAfter)
+    {
+        if (finishedAfter <= finishedBefore || quantityPerUnit <= 0)
+            return 0;
+
+        var before = (int)Math.Ceiling(quantityPerUnit * finishedBefore);
+        var after = (int)Math.Ceiling(quantityPerUnit * finishedAfter);
+        return Math.Max(0, after - before);
     }
 
     private static int CeilingMul(decimal qtyPerUnit, int produceQty)

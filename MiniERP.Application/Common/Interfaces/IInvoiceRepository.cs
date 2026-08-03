@@ -14,8 +14,14 @@ public interface IInvoiceRepository
     /// <summary>Cariye ait mali faturalar (irsaliyeler hariç, taslaklar dahil).</summary>
     Task<IReadOnlyList<Invoice>> GetByCustomerAsync(Guid customerId);
 
+    /// <summary>Cariye ait fatura, irsaliye ve dekontların tamamı; belge zinciri için.</summary>
+    Task<IReadOnlyList<Invoice>> GetDocumentsByCustomerAsync(Guid customerId);
+
     /// <summary>Kalanı olan faturalar; en eski tarihli önce.</summary>
     Task<IReadOnlyList<Invoice>> GetOpenByCustomerAsync(Guid customerId, InvoiceType type);
+
+    /// <summary>Tüm carilerde kalanı olan faturalar (yaşlandırma için).</summary>
+    Task<IReadOnlyList<Invoice>> GetOpenAsync(InvoiceType type);
 
     Task<bool> ExternalNumberExistsAsync(Guid customerId, string externalInvoiceNumber, DocumentKind documentKind);
 

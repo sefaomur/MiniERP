@@ -13,6 +13,13 @@ public class PurchaseOrder : BaseEntity, IMustHaveTenant
     public Customer? Supplier { get; set; }
 
     public DateTime OrderDate { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Tedarikçiden beklenen teslim tarihi.</summary>
+    public DateTime? RequestedDeliveryDate { get; set; }
+
+    /// <summary>Ödeme vadesi (gün); boşsa tedarikçinin varsayılanı kullanılır.</summary>
+    public int? PaymentTermDays { get; set; }
+
     public PurchaseOrderStatus Status { get; set; } = PurchaseOrderStatus.Draft;
     public string? Description { get; set; }
 

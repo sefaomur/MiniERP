@@ -14,6 +14,9 @@ public class InvoiceRepository : IInvoiceRepository
         await _context.Invoices
             .Include(i => i.Customer)
             .Include(i => i.SourceWaybill)
+            .Include(i => i.SourcePurchaseOrder)
+            .Include(i => i.SourceSalesOrder)
+            .Include(i => i.SourceInvoice)
             .Include(i => i.Lines)
                 .ThenInclude(l => l.Taxes)
             .OrderByDescending(i => i.CreatedAt)
@@ -23,6 +26,9 @@ public class InvoiceRepository : IInvoiceRepository
         await _context.Invoices
             .Include(i => i.Customer)
             .Include(i => i.SourceWaybill)
+            .Include(i => i.SourcePurchaseOrder)
+            .Include(i => i.SourceSalesOrder)
+            .Include(i => i.SourceInvoice)
             .Include(i => i.Lines)
                 .ThenInclude(l => l.Taxes)
             .FirstOrDefaultAsync(i => i.Id == id);
@@ -35,22 +41,57 @@ public class InvoiceRepository : IInvoiceRepository
             .Include(i => i.Customer)
             .Include(i => i.Lines)
                 .ThenInclude(l => l.Taxes)
-            .FirstOrDefaultAsync(i => i.SourceWaybillId == waybillId);
+            // İptal/ret edilmiş fatura irsaliyeyi bloke etmez; yeniden faturalandırılabilir.
+            .FirstOrDefaultAsync(i => i.SourceWaybillId == waybillId &&
+                i.Status != InvoiceStatus.Cancelled &&
+                i.Status != InvoiceStatus.Rejected);
 
     public async Task<IReadOnlyList<Invoice>> GetByCustomerAsync(Guid customerId) =>
         await _context.Invoices
-            .Where(i => i.CustomerId == customerId && i.DocumentKind == DocumentKind.Invoice)
+            .Where(i => i.CustomerId == customerId &&
+                (i.DocumentKind == DocumentKind.Invoice ||
+                 i.DocumentKind == DocumentKind.CreditNote ||
+                 i.DocumentKind == DocumentKind.DebitNote))
             .OrderBy(i => i.IssueDate)
+            .ToListAsync();
+
+    public async Task<IReadOnlyList<Invoice>> GetDocumentsByCustomerAsync(Guid customerId) =>
+        await _context.Invoices
+            .Include(i => i.SourceWaybill)
+            .Include(i => i.SourcePurchaseOrder)
+            .Include(i => i.SourceSalesOrder)
+            .Include(i => i.SourceInvoice)
+            .Include(i => i.Lines)
+            .Where(i => i.CustomerId == customerId)
+            .OrderByDescending(i => i.IssueDate)
+            .ThenByDescending(i => i.CreatedAt)
             .ToListAsync();
 
     public async Task<IReadOnlyList<Invoice>> GetOpenByCustomerAsync(Guid customerId, InvoiceType type) =>
         await _context.Invoices
             .Where(i =>
                 i.CustomerId == customerId &&
-                i.DocumentKind == DocumentKind.Invoice &&
+                (i.DocumentKind == DocumentKind.Invoice || i.DocumentKind == DocumentKind.DebitNote) &&
                 i.Type == type &&
                 i.Status != InvoiceStatus.Draft &&
                 i.Status != InvoiceStatus.PendingWarehouse &&
+                i.Status != InvoiceStatus.Cancelled &&
+                i.Status != InvoiceStatus.Rejected &&
+                i.GrandTotal > i.PaidAmount)
+            .OrderBy(i => i.IssueDate)
+            .ThenBy(i => i.InvoiceNumber)
+            .ToListAsync();
+
+    public async Task<IReadOnlyList<Invoice>> GetOpenAsync(InvoiceType type) =>
+        await _context.Invoices
+            .Include(i => i.Customer)
+            .Where(i =>
+                (i.DocumentKind == DocumentKind.Invoice || i.DocumentKind == DocumentKind.DebitNote) &&
+                i.Type == type &&
+                i.Status != InvoiceStatus.Draft &&
+                i.Status != InvoiceStatus.PendingWarehouse &&
+                i.Status != InvoiceStatus.Cancelled &&
+                i.Status != InvoiceStatus.Rejected &&
                 i.GrandTotal > i.PaidAmount)
             .OrderBy(i => i.IssueDate)
             .ThenBy(i => i.InvoiceNumber)
@@ -63,7 +104,9 @@ public class InvoiceRepository : IInvoiceRepository
         await _context.Invoices.AnyAsync(i =>
             i.CustomerId == customerId &&
             i.ExternalInvoiceNumber == externalInvoiceNumber &&
-            i.DocumentKind == documentKind);
+            i.DocumentKind == documentKind &&
+            i.Status != InvoiceStatus.Cancelled &&
+            i.Status != InvoiceStatus.Rejected);
     public async Task<bool> AnyForCustomerAsync(Guid customerId) =>
         await _context.Invoices.AnyAsync(i => i.CustomerId == customerId);
 

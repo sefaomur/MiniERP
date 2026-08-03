@@ -14,4 +14,8 @@ public class BomLine : BaseEntity, IMustHaveTenant
 
     /// <summary>Bir birim parent ürün için gereken bileşen miktarı.</summary>
     public decimal Quantity { get; set; }
+
+    /// <summary>Tüketimin bağlandığı BOM operasyonu (null = son operasyon / backflush).</summary>
+    public Guid? BackflushOperationId { get; set; }
+    public Operation? BackflushOperation { get; set; }
 }

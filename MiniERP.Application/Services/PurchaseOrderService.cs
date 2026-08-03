@@ -2,6 +2,7 @@ using MiniERP.Application.Common;
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.PurchaseOrder;
+using MiniERP.Application.DTOs.TaxDefinition;
 using MiniERP.Application.DTOs.TradeDocument;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Entities;
@@ -18,6 +19,7 @@ public class PurchaseOrderService : IPurchaseOrderService
     private readonly IDocumentNumberService _documentNumbers;
     private readonly IAuditService _auditService;
     private readonly IWarehouseService _warehouseService;
+    private readonly ITaxDefaultsService _taxDefaults;
     private readonly IUnitOfWork _unitOfWork;
 
     public PurchaseOrderService(
@@ -28,8 +30,10 @@ public class PurchaseOrderService : IPurchaseOrderService
         IDocumentNumberService documentNumbers,
         IAuditService auditService,
         IWarehouseService warehouseService,
+        ITaxDefaultsService taxDefaults,
         IUnitOfWork unitOfWork)
     {
+        _taxDefaults = taxDefaults;
         _orderRepository = orderRepository;
         _customerRepository = customerRepository;
         _productRepository = productRepository;
@@ -43,18 +47,26 @@ public class PurchaseOrderService : IPurchaseOrderService
     public async Task<IReadOnlyList<PurchaseOrderDto>> GetAllAsync()
     {
         var orders = await _orderRepository.GetAllAsync();
-        return orders.Select(MapToDto).ToList();
+        var taxes = await _taxDefaults.GetDefaultDefinitionsAsync(TaxApplicability.Purchase);
+        return orders.Select(o => MapToDto(o, taxes)).ToList();
     }
 
     public async Task<PurchaseOrderDto?> GetByIdAsync(Guid id)
     {
         var order = await _orderRepository.GetByIdAsync(id);
-        return order == null ? null : MapToDto(order);
+        if (order == null)
+            return null;
+
+        var taxes = await _taxDefaults.GetDefaultDefinitionsAsync(TaxApplicability.Purchase);
+        return MapToDto(order, taxes);
     }
 
     public async Task<PurchaseOrderDto> CreateAsync(CreatePurchaseOrderDto dto)
     {
         await ValidateSupplierAsync(dto.SupplierId);
+        EnsurePaymentTermDays(dto.PaymentTermDays);
+        var supplier = await _customerRepository.GetByIdAsync(dto.SupplierId)
+            ?? throw new NotFoundException("Tedarikçi bulunamadı.");
         var lines = await BuildLinesAsync(dto.Lines);
         Guid? warehouseId = null;
         if (dto.WarehouseId.HasValue)
@@ -65,6 +77,8 @@ public class PurchaseOrderService : IPurchaseOrderService
             OrderNumber = await _documentNumbers.NextAsync(DocumentTypes.PurchaseOrder),
             SupplierId = dto.SupplierId,
             OrderDate = dto.OrderDate?.ToUniversalTime() ?? DateTime.UtcNow,
+            RequestedDeliveryDate = dto.RequestedDeliveryDate?.ToUniversalTime(),
+            PaymentTermDays = dto.PaymentTermDays ?? supplier.DefaultPaymentTermDays,
             Status = PurchaseOrderStatus.Draft,
             Description = dto.Description,
             WarehouseId = warehouseId,
@@ -93,10 +107,13 @@ public class PurchaseOrderService : IPurchaseOrderService
             throw new BusinessRuleException("Yalnızca taslak siparişler güncellenebilir.");
 
         await ValidateSupplierAsync(dto.SupplierId);
+        EnsurePaymentTermDays(dto.PaymentTermDays);
         var lines = await BuildLinesAsync(dto.Lines);
 
         order.SupplierId = dto.SupplierId;
         order.OrderDate = dto.OrderDate.ToUniversalTime();
+        order.RequestedDeliveryDate = dto.RequestedDeliveryDate?.ToUniversalTime();
+        order.PaymentTermDays = dto.PaymentTermDays;
         order.Description = dto.Description;
         order.WarehouseId = dto.WarehouseId.HasValue
             ? await _warehouseService.ResolveWarehouseIdAsync(dto.WarehouseId)
@@ -182,8 +199,9 @@ public class PurchaseOrderService : IPurchaseOrderService
             throw new BusinessRuleException("Sipariş zaten iptal edilmiş.");
         if (order.Status == PurchaseOrderStatus.Received)
             throw new BusinessRuleException("Tamamı kabul edilmiş sipariş iptal edilemez.");
-        if (order.Lines.Any(l => l.ReceivedQuantity > 0))
-            throw new BusinessRuleException("Kısmi kabul yapılmış sipariş iptal edilemez.");
+        if (order.Lines.Any(l => l.ShippedQuantity > 0))
+            throw new BusinessRuleException(
+                "Mal kabul belgesi oluşturulmuş sipariş iptal edilemez. Önce ilgili irsaliyeyi iptal edin.");
 
         order.Status = PurchaseOrderStatus.Cancelled;
         await _auditService.LogAsync(
@@ -202,16 +220,21 @@ public class PurchaseOrderService : IPurchaseOrderService
         var order = await _orderRepository.GetByIdAsync(id)
             ?? throw new NotFoundException("Sipariş bulunamadı.");
 
-        if (order.Status is not (PurchaseOrderStatus.Confirmed or PurchaseOrderStatus.PartiallyReceived))
-            throw new BusinessRuleException("Yalnızca onaylı veya kısmi kabul siparişlerinde mal kabul yapılabilir.");
+        if (order.Status is not (PurchaseOrderStatus.Confirmed
+            or PurchaseOrderStatus.PartiallyReceived
+            or PurchaseOrderStatus.AwaitingWarehouse))
+            throw new BusinessRuleException("Yalnızca onaylı veya kabul sürecindeki siparişlerde mal kabul yapılabilir.");
 
         var receivePlan = BuildReceivePlan(order, dto.Lines);
         if (receivePlan.Count == 0)
             throw new BusinessRuleException("Kabul edilecek miktar yok.");
 
-        var external = string.IsNullOrWhiteSpace(dto.ExternalDocumentNumber)
-            ? $"{order.OrderNumber}-R{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"
-            : dto.ExternalDocumentNumber.Trim();
+        if (string.IsNullOrWhiteSpace(dto.ExternalDocumentNumber))
+            throw new BusinessRuleException("Mal kabul için tedarikçi irsaliye numarası zorunludur.");
+
+        var external = dto.ExternalDocumentNumber.Trim();
+        // Siparişte vergi seçimi yok; belgeye tenant'ın varsayılan alış vergileri taşınır.
+        var defaultTaxes = await _taxDefaults.GetDefaultSelectionAsync(TaxApplicability.Purchase);
 
         await _unitOfWork.BeginTransactionAsync();
         try
@@ -228,29 +251,33 @@ public class PurchaseOrderService : IPurchaseOrderService
                         : $"PO {order.OrderNumber}: {order.Description}")
                     : dto.Description,
                 SourcePurchaseOrderId = order.Id,
+                PaymentTermDays = order.PaymentTermDays,
                 Lines = receivePlan.Select(x => new CreateTradeDocumentLineDto
                 {
                     ProductId = x.Line.ProductId,
                     Quantity = x.Qty,
                     UnitPrice = x.Line.UnitPrice,
-                    Taxes = []
+                    Taxes = defaultTaxes.Select(t => new SelectedTaxDto
+                    {
+                        TaxDefinitionId = t.TaxDefinitionId,
+                        Value = t.Value
+                    }).ToList()
                 }).ToList()
             });
 
+            // Stok yalnızca depo onayında girer; burada yalnızca "belgeye alındı" bilgisi işlenir.
             foreach (var item in receivePlan)
-                item.Line.ReceivedQuantity += item.Qty;
+                item.Line.ShippedQuantity += item.Qty;
 
             order.LastReceivedInvoiceId = document.InvoiceId;
-            order.Status = order.Lines.All(l => l.ReceivedQuantity >= l.Quantity)
-                ? PurchaseOrderStatus.Received
-                : PurchaseOrderStatus.PartiallyReceived;
+            order.Status = ResolveReceiptStatus(order);
 
             await _auditService.LogAsync(
                 AuditActions.Received,
                 AuditEntityTypes.PurchaseOrder,
                 order.Id,
                 order.OrderNumber,
-                $"Mal kabul → {document.InvoiceNumber} (Depo onayı bekliyor)");
+                $"Mal kabul belgesi → {document.InvoiceNumber} (tedarikçi irsaliye {external}, depo onayı bekliyor)");
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
         }
@@ -262,6 +289,20 @@ public class PurchaseOrderService : IPurchaseOrderService
 
         return await GetByIdAsync(order.Id)
             ?? throw new NotFoundException("Sipariş mal kabul sonrası okunamadı.");
+    }
+
+    /// <summary>
+    /// Sipariş durumu fiziksel gerçeği izler: "Teslim alındı" yalnızca depo onayı sonrası oluşur.
+    /// </summary>
+    public static PurchaseOrderStatus ResolveReceiptStatus(PurchaseOrder order)
+    {
+        if (order.Lines.Count > 0 && order.Lines.All(l => l.ReceivedQuantity >= l.Quantity))
+            return PurchaseOrderStatus.Received;
+        if (order.Lines.Any(l => l.PendingWarehouseQuantity > 0))
+            return PurchaseOrderStatus.AwaitingWarehouse;
+        if (order.Lines.Any(l => l.ReceivedQuantity > 0))
+            return PurchaseOrderStatus.PartiallyReceived;
+        return PurchaseOrderStatus.Confirmed;
     }
 
     private static List<(PurchaseOrderLine Line, int Qty)> BuildReceivePlan(
@@ -304,8 +345,14 @@ public class PurchaseOrderService : IPurchaseOrderService
     {
         var supplier = await _customerRepository.GetByIdAsync(supplierId)
             ?? throw new NotFoundException("Tedarikçi bulunamadı.");
-        if (supplier.Type != CustomerType.Supplier)
+        if (!CustomerRolePolicy.CanSupply(supplier.Type))
             throw new BusinessRuleException("Seçilen cari bir tedarikçi değil.");
+    }
+
+    private static void EnsurePaymentTermDays(int? days)
+    {
+        if (days is < 0 or > 3650)
+            throw new BusinessRuleException("Vade günü 0–3650 aralığında olmalıdır.");
     }
 
     private async Task<List<PurchaseOrderLine>> BuildLinesAsync(List<UpsertPurchaseOrderLineDto> lineDtos)
@@ -339,6 +386,17 @@ public class PurchaseOrderService : IPurchaseOrderService
         return lines;
     }
 
+    private static PurchaseOrderDto MapToDto(
+        PurchaseOrder order,
+        IReadOnlyList<TaxDefinition> defaultTaxes)
+    {
+        var dto = MapToDto(order);
+        dto.SubTotal = dto.Lines.Sum(l => l.LineTotal);
+        dto.TaxTotal = OrderTaxHelper.EstimateTax(dto.SubTotal, defaultTaxes);
+        dto.GrandTotal = dto.SubTotal + dto.TaxTotal;
+        return dto;
+    }
+
     private static PurchaseOrderDto MapToDto(PurchaseOrder order) => new()
     {
         Id = order.Id,
@@ -346,6 +404,8 @@ public class PurchaseOrderService : IPurchaseOrderService
         SupplierId = order.SupplierId,
         SupplierName = order.Supplier?.Name ?? "Bilinmiyor",
         OrderDate = order.OrderDate,
+        RequestedDeliveryDate = order.RequestedDeliveryDate,
+        PaymentTermDays = order.PaymentTermDays,
         Status = order.Status,
         Description = order.Description,
         WarehouseId = order.WarehouseId,
@@ -359,7 +419,9 @@ public class PurchaseOrderService : IPurchaseOrderService
             ProductName = l.Product?.Name ?? "Bilinmiyor",
             Sku = l.Product?.Sku ?? "",
             Quantity = l.Quantity,
+            ShippedQuantity = l.ShippedQuantity,
             ReceivedQuantity = l.ReceivedQuantity,
+            PendingWarehouseQuantity = l.PendingWarehouseQuantity,
             RemainingQuantity = l.RemainingQuantity,
             UnitPrice = l.UnitPrice,
             LineTotal = l.Quantity * l.UnitPrice

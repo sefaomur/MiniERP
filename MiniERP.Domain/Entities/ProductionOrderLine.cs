@@ -20,4 +20,13 @@ public class ProductionOrderLine : BaseEntity, IMustHaveTenant
 
     /// <summary>Üretim miktarı için gereken stok adedi (yukarı yuvarlanmış).</summary>
     public int RequiredQuantity { get; set; }
+
+    /// <summary>Serbest bırakmada rezerve edilen; iptal/tamamlamada düşülür.</summary>
+    public int ReservedQuantity { get; set; }
+
+    /// <summary>Bugüne kadar backflush ile tüketilen.</summary>
+    public int IssuedQuantity { get; set; }
+
+    /// <summary>Hangi operasyon teyidinde tüketilecek (null = son operasyon).</summary>
+    public Guid? BackflushOperationId { get; set; }
 }

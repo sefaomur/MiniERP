@@ -14,9 +14,12 @@ public class PaymentServiceTests
     private readonly Mock<IPaymentRepository> _paymentRepo = new();
     private readonly Mock<IInvoiceRepository> _invoiceRepo = new();
     private readonly Mock<ICustomerRepository> _customerRepo = new();
+    private readonly Mock<ITreasuryAccountRepository> _treasuryRepo = new();
     private readonly Mock<IDocumentNumberService> _docNumbers = new();
     private readonly Mock<IAuditService> _audit = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
+
+    private readonly Guid _cashAccountId = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
     private PaymentService CreateService()
     {
@@ -26,11 +29,18 @@ public class PaymentServiceTests
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string>()))
             .Returns(Task.CompletedTask);
         _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+        _treasuryRepo.Setup(t => t.GetDefaultAsync(TreasuryAccountType.Cash))
+            .ReturnsAsync(new TreasuryAccount { Id = _cashAccountId, Name = "Kasa", Type = TreasuryAccountType.Cash, IsActive = true });
+        _treasuryRepo.Setup(t => t.GetDefaultAsync(TreasuryAccountType.Bank))
+            .ReturnsAsync(new TreasuryAccount { Id = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"), Name = "Banka", Type = TreasuryAccountType.Bank, IsActive = true });
+        _treasuryRepo.Setup(t => t.GetByIdAsync(_cashAccountId))
+            .ReturnsAsync(new TreasuryAccount { Id = _cashAccountId, Name = "Kasa", Type = TreasuryAccountType.Cash, IsActive = true });
 
         return new(
             _paymentRepo.Object,
             _invoiceRepo.Object,
             _customerRepo.Object,
+            _treasuryRepo.Object,
             _docNumbers.Object,
             _audit.Object,
             _unitOfWork.Object);
@@ -154,7 +164,7 @@ public class PaymentServiceTests
     }
 
     [Fact]
-    public async Task DeleteAsync_ReversesAllocationsAndReopensInvoice()
+    public async Task CancelAsync_ReversesAllocationsAndReopensInvoice()
     {
         var invoice = SalesInvoice(400, paid: 400);
         invoice.Status = InvoiceStatus.Paid;
@@ -172,11 +182,39 @@ public class PaymentServiceTests
         _paymentRepo.Setup(r => r.GetByIdAsync(payment.Id)).ReturnsAsync(payment);
         _invoiceRepo.Setup(r => r.GetByIdAsync(invoice.Id)).ReturnsAsync(invoice);
 
-        await CreateService().DeleteAsync(payment.Id);
+        await CreateService().CancelAsync(payment.Id, new CancelPaymentDto { Reason = "Yanlış cari" });
 
         Assert.Equal(0, invoice.PaidAmount);
         Assert.Equal(InvoiceStatus.Issued, invoice.Status);
-        _paymentRepo.Verify(r => r.Remove(payment), Times.Once);
+        Assert.True(payment.IsCancelled);
+        Assert.Equal("Yanlış cari", payment.CancellationReason);
+        _paymentRepo.Verify(r => r.Remove(It.IsAny<Payment>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CancelAsync_AlreadyCancelled_Throws()
+    {
+        var payment = new Payment
+        {
+            Id = Guid.NewGuid(),
+            PaymentNumber = "THS-2026-000002",
+            CustomerId = Guid.NewGuid(),
+            Direction = PaymentDirection.Incoming,
+            Amount = 100,
+            IsCancelled = true
+        };
+
+        _paymentRepo.Setup(r => r.GetByIdAsync(payment.Id)).ReturnsAsync(payment);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().CancelAsync(payment.Id, new CancelPaymentDto { Reason = "Tekrar" }));
+    }
+
+    [Fact]
+    public async Task CancelAsync_EmptyReason_Throws()
+    {
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().CancelAsync(Guid.NewGuid(), new CancelPaymentDto { Reason = "  " }));
     }
 
     [Fact]

@@ -41,6 +41,13 @@ public class PaymentsController : ControllerBase
     public async Task<IActionResult> GetStatement(Guid customerId) =>
         Ok(await _service.GetStatementAsync(customerId));
 
+    /// <summary>Açık alacak/borç yaşlandırması; vadeye göre kovalara dağıtır.</summary>
+    [HttpGet("aging")]
+    public async Task<IActionResult> GetAging(
+        [FromQuery] PaymentDirection direction,
+        [FromQuery] DateTime? asOf) =>
+        Ok(await _service.GetAgingAsync(direction, asOf));
+
     /// <summary>Mahsup için kalanı olan faturalar.</summary>
     [HttpGet("open-invoices/{customerId:guid}")]
     public async Task<IActionResult> GetOpenInvoices(Guid customerId, [FromQuery] PaymentDirection direction) =>
@@ -55,11 +62,12 @@ public class PaymentsController : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
     }
 
-    [HttpDelete("{id:guid}")]
+    /// <summary>Mali kayıt silinmez; gerekçeyle iptal edilir ve mahsupları geri alınır.</summary>
+    [HttpPost("{id:guid}/cancel")]
     [Authorize(Roles = RoleNames.PaymentOps)]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Cancel(Guid id, [FromBody] CancelPaymentDto dto)
     {
-        await _service.DeleteAsync(id);
-        return NoContent();
+        var result = await _service.CancelAsync(id, dto);
+        return Ok(result);
     }
 }

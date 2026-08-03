@@ -1,6 +1,7 @@
 using MiniERP.Application.Common.Exceptions;
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.PurchaseOrder;
+using MiniERP.Application.DTOs.TaxDefinition;
 using MiniERP.Application.DTOs.TradeDocument;
 using MiniERP.Application.DTOs.Warehouse;
 using MiniERP.Application.Services;
@@ -20,8 +21,10 @@ public class PurchaseOrderServiceTests
     private readonly Mock<IDocumentNumberService> _docNumbers = new();
     private readonly Mock<IAuditService> _audit = new();
     private readonly Mock<IWarehouseService> _warehouses = new();
+    private readonly Mock<ITaxDefaultsService> _taxDefaults = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
     private readonly Guid _warehouseId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private readonly Guid _vatId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     private PurchaseOrderService CreateService()
     {
@@ -38,6 +41,21 @@ public class PurchaseOrderServiceTests
             IsDefault = true,
             IsActive = true
         });
+        _taxDefaults.Setup(t => t.GetDefaultDefinitionsAsync(TaxApplicability.Purchase))
+            .ReturnsAsync([new TaxDefinition
+            {
+                Id = _vatId,
+                Name = "KDV %20",
+                Code = "KDV20",
+                CalculationType = TaxCalculationType.Percentage,
+                DefaultValue = 20,
+                Applicability = TaxApplicability.Both,
+                IsDefault = true,
+                IsActive = true
+            }]);
+        _taxDefaults.Setup(t => t.GetDefaultSelectionAsync(TaxApplicability.Purchase))
+            .ReturnsAsync([new SelectedTaxDto { TaxDefinitionId = _vatId, Value = 20 }]);
+
         return new(
             _orderRepo.Object,
             _customerRepo.Object,
@@ -46,6 +64,7 @@ public class PurchaseOrderServiceTests
             _docNumbers.Object,
             _audit.Object,
             _warehouses.Object,
+            _taxDefaults.Object,
             _unitOfWork.Object);
     }
 
@@ -144,16 +163,30 @@ public class PurchaseOrderServiceTests
 
         var result = await CreateService().ReceiveAsync(orderId, new ReceivePurchaseOrderDto
         {
+            ExternalDocumentNumber = "TED-IRS-004",
             Lines = [new ReceivePurchaseOrderLineDto { ProductId = productId, Quantity = 4 }]
         });
 
-        Assert.Equal(PurchaseOrderStatus.PartiallyReceived, order.Status);
-        Assert.Equal(4, order.Lines.Single().ReceivedQuantity);
-        Assert.Equal(PurchaseOrderStatus.PartiallyReceived, result.Status);
+        // Stok depo onayında girer; sipariş yalnızca "belgeye alındı" seviyesinde ilerler.
+        Assert.Equal(PurchaseOrderStatus.AwaitingWarehouse, order.Status);
+        Assert.Equal(4, order.Lines.Single().ShippedQuantity);
+        Assert.Equal(0, order.Lines.Single().ReceivedQuantity);
+        Assert.Equal(6, order.Lines.Single().RemainingQuantity);
+        Assert.Equal(PurchaseOrderStatus.AwaitingWarehouse, result.Status);
+        // Varsayılan alış vergisi belgeye taşınır; irsaliye vergisiz kesilmez.
         _tradeDoc.Verify(t => t.CreatePurchaseDocumentAsync(It.Is<CreatePurchaseDocumentDto>(d =>
             d.DocumentKind == DocumentKind.Waybill
+            && d.ExternalDocumentNumber == "TED-IRS-004"
             && d.Lines.Count == 1
-            && d.Lines[0].Quantity == 4)), Times.Once);
+            && d.Lines[0].Quantity == 4
+            && d.Lines[0].Taxes.Count == 1
+            && d.Lines[0].Taxes[0].TaxDefinitionId == _vatId
+            && d.Lines[0].Taxes[0].Value == 20)), Times.Once);
+
+        // Sipariş ekranı da vergi dahil beklenen tutarı gösterir (10 × 2 = 20 + %20).
+        Assert.Equal(20m, result.SubTotal);
+        Assert.Equal(4m, result.TaxTotal);
+        Assert.Equal(24m, result.GrandTotal);
     }
 
     [Fact]
@@ -187,10 +220,14 @@ public class PurchaseOrderServiceTests
             .ReturnsAsync(new TradeDocumentDto { InvoiceId = invoiceId, InvoiceNumber = "AIR-2" });
         _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
 
-        var result = await CreateService().ReceiveAsync(orderId, new ReceivePurchaseOrderDto());
+        var result = await CreateService().ReceiveAsync(orderId, new ReceivePurchaseOrderDto
+        {
+            ExternalDocumentNumber = "TED-IRS-FULL"
+        });
 
-        Assert.Equal(5, order.Lines.Single().ReceivedQuantity);
-        Assert.Equal(PurchaseOrderStatus.Received, result.Status);
+        Assert.Equal(5, order.Lines.Single().ShippedQuantity);
+        Assert.Equal(0, order.Lines.Single().ReceivedQuantity);
+        Assert.Equal(PurchaseOrderStatus.AwaitingWarehouse, result.Status);
     }
 
     [Fact]
@@ -201,10 +238,37 @@ public class PurchaseOrderServiceTests
         {
             Id = orderId,
             Status = PurchaseOrderStatus.PartiallyReceived,
-            Lines = { new PurchaseOrderLine { Quantity = 10, ReceivedQuantity = 3 } }
+            Lines = { new PurchaseOrderLine { Quantity = 10, ShippedQuantity = 3, ReceivedQuantity = 3 } }
         });
 
         await Assert.ThrowsAsync<BusinessRuleException>(() => CreateService().CancelAsync(orderId));
+    }
+
+    [Fact]
+    public async Task CancelAsync_AfterReceiptDocumentPendingWarehouse_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(new PurchaseOrder
+        {
+            Id = orderId,
+            Status = PurchaseOrderStatus.AwaitingWarehouse,
+            Lines = { new PurchaseOrderLine { Quantity = 10, ShippedQuantity = 4, ReceivedQuantity = 0 } }
+        });
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => CreateService().CancelAsync(orderId));
+    }
+
+    [Fact]
+    public void ResolveReceiptStatus_OnlyReceivedAfterWarehouseApproval()
+    {
+        var order = new PurchaseOrder
+        {
+            Lines = { new PurchaseOrderLine { Quantity = 5, ShippedQuantity = 5, ReceivedQuantity = 0 } }
+        };
+        Assert.Equal(PurchaseOrderStatus.AwaitingWarehouse, PurchaseOrderService.ResolveReceiptStatus(order));
+
+        order.Lines.Single().ReceivedQuantity = 5;
+        Assert.Equal(PurchaseOrderStatus.Received, PurchaseOrderService.ResolveReceiptStatus(order));
     }
 
     [Fact]

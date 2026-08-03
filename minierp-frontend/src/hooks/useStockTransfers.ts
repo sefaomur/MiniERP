@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { invalidateDashboard } from './useDashboard';
 import type { CreateStockTransferDto, StockTransfer } from '../types';
 
 export const useStockTransfers = () =>
@@ -22,6 +23,7 @@ export const useCreateStockTransfer = () => {
       queryClient.invalidateQueries({ queryKey: ['stockTransfers'] });
       queryClient.invalidateQueries({ queryKey: ['stockMovements'] });
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      invalidateDashboard(queryClient);
     },
   });
 };

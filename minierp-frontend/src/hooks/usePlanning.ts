@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { invalidateDashboard } from './useDashboard';
 import type { CreateProductionOrderDto, CreatePurchaseOrderDto, PlanningResult } from '../types';
 
 export const usePlanningSuggestions = () =>
@@ -21,6 +22,7 @@ export const useCreateProductionFromPlan = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['planningSuggestions'] });
       queryClient.invalidateQueries({ queryKey: ['productionOrders'] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -35,6 +37,7 @@ export const useCreatePurchaseFromPlan = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['planningSuggestions'] });
       queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
+      invalidateDashboard(queryClient);
     },
   });
 };

@@ -46,14 +46,33 @@ public class LotStockServiceTests
             .Callback<InventoryLot>(l => added = l)
             .Returns(Task.CompletedTask);
 
-        await CreateService().ApplyEntryAsync(product, movement, "L1", null);
+        await CreateService().ApplyEntryAsync(product, movement, "L1", new DateTime(2027, 6, 1));
 
         Assert.Equal(10, product.CurrentStock);
         Assert.NotNull(added);
         Assert.Equal("L1", added!.LotNumber);
         Assert.Equal(_warehouseId, added.WarehouseId);
         Assert.Equal(10, added.Quantity);
+        Assert.Equal(new DateTime(2027, 6, 1), added.ExpiryDate);
         Assert.Single(movement.Lots);
+    }
+
+    [Fact]
+    public async Task ApplyEntryAsync_TrackLots_WithoutExpiry_Throws()
+    {
+        var product = new Product { Id = Guid.NewGuid(), Name = "Panel", TrackLots = true };
+        var movement = new StockMovement
+        {
+            Quantity = 5,
+            Type = StockMovementType.Entry,
+            WarehouseId = _warehouseId
+        };
+        SetupBalance(product.Id, 0);
+        _lotRepo.Setup(r => r.GetByProductWarehouseAndLotAsync(product.Id, _warehouseId, "L1"))
+            .ReturnsAsync((InventoryLot?)null);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().ApplyEntryAsync(product, movement, "L1", null));
     }
 
     [Fact]

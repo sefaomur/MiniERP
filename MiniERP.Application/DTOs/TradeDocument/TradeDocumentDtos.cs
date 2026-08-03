@@ -22,6 +22,8 @@ public class CreatePurchaseDocumentDto
     public List<CreateTradeDocumentLineDto> Lines { get; set; } = new();
     /// <summary>PO mal kabulünden üretilen irsaliyede kaynak sipariş.</summary>
     public Guid? SourcePurchaseOrderId { get; set; }
+    /// <summary>Belge vadesi için; boşsa carinin varsayılanı kullanılır.</summary>
+    public int? PaymentTermDays { get; set; }
 }
 
 public class CreateSalesDocumentDto
@@ -31,6 +33,10 @@ public class CreateSalesDocumentDto
     public DateTime? IssueDate { get; set; }
     public string? Description { get; set; }
     public List<CreateTradeDocumentLineDto> Lines { get; set; } = new();
+    /// <summary>SO sevk irsaliyesinde kaynak satış siparişi.</summary>
+    public Guid? SourceSalesOrderId { get; set; }
+    /// <summary>Belge vadesi için; boşsa carinin varsayılanı kullanılır.</summary>
+    public int? PaymentTermDays { get; set; }
 }
 
 public class TradeDocumentDto

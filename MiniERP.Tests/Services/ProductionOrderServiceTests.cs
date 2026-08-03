@@ -20,6 +20,8 @@ public class ProductionOrderServiceTests
     private readonly Mock<IDocumentNumberService> _docNumbers = new();
     private readonly Mock<IAuditService> _audit = new();
     private readonly Mock<IWarehouseService> _warehouses = new();
+    private readonly Mock<IWorkCenterRepository> _workCenters = new();
+    private readonly Mock<ICurrentUserService> _currentUser = new();
     private readonly Mock<IUnitOfWork> _unitOfWork = new();
 
     private ProductionOrderService CreateService()
@@ -35,12 +37,26 @@ public class ProductionOrderServiceTests
                 p.CurrentStock -= m.Quantity;
             })
             .Returns(Task.CompletedTask);
+        _lotStock.Setup(s => s.ReserveAsync(It.IsAny<Product>(), It.IsAny<Guid>(), It.IsAny<int>()))
+            .Returns(Task.CompletedTask);
+        _lotStock.Setup(s => s.ReleaseAsync(It.IsAny<Product>(), It.IsAny<Guid>(), It.IsAny<int>()))
+            .Returns(Task.CompletedTask);
+        _lotStock.Setup(s => s.ReverseAsync(It.IsAny<Product>(), It.IsAny<StockMovement>()))
+            .Returns(Task.CompletedTask);
         _docNumbers.Setup(d => d.NextAsync(It.IsAny<string>()))
             .ReturnsAsync((string t) => $"{t}-2026-000001");
         _audit.Setup(a => a.LogAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<string?>(), It.IsAny<string>()))
             .Returns(Task.CompletedTask);
         _warehouses.Setup(w => w.ResolveWarehouseIdAsync(It.IsAny<Guid?>()))
             .ReturnsAsync(Guid.Parse("11111111-1111-1111-1111-111111111111"));
+        _warehouses.Setup(w => w.EnsureWipWarehouseAsync(It.IsAny<string?>()))
+            .Returns(Task.CompletedTask);
+        _workCenters.Setup(w => w.GetAllAsync()).ReturnsAsync(new List<WorkCenter>());
+        _currentUser.Setup(c => c.UserId).Returns(Guid.NewGuid());
+        _unitOfWork.Setup(u => u.BeginTransactionAsync(default)).Returns(Task.CompletedTask);
+        _unitOfWork.Setup(u => u.CommitTransactionAsync(default)).Returns(Task.CompletedTask);
+        _unitOfWork.Setup(u => u.RollbackTransactionAsync(default)).Returns(Task.CompletedTask);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
 
         return new(
             _orderRepo.Object,
@@ -52,6 +68,8 @@ public class ProductionOrderServiceTests
             _docNumbers.Object,
             _audit.Object,
             _warehouses.Object,
+            _workCenters.Object,
+            _currentUser.Object,
             _unitOfWork.Object);
     }
 
@@ -386,5 +404,319 @@ public class ProductionOrderServiceTests
 
         var result = await CreateService().ReleaseAsync(orderId);
         Assert.Equal(ProductionOrderStatus.Released, result.Status);
+    }
+
+    [Fact]
+    public async Task ScrapOperationAsync_OnlyScrap_UpdatesCounters()
+    {
+        var orderId = Guid.NewGuid();
+        var op1Id = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 10,
+            Status = ProductionOrderStatus.Released,
+            Product = new Product { Name = "Ekran", Sku = "E1" },
+            Operations =
+            {
+                new ProductionOrderOperation
+                {
+                    Id = op1Id,
+                    Sequence = 1,
+                    OperationName = "Montaj",
+                    CompletedQuantity = 0,
+                    Status = ProductionOrderOperationStatus.Pending
+                }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        var result = await CreateService().ScrapOperationAsync(
+            orderId,
+            op1Id,
+            new ScrapProductionOperationDto { ScrapQuantity = 3, ScrapReason = "Çatlak" });
+
+        Assert.Equal(3, order.Operations.First().ScrappedQuantity);
+        Assert.Equal(3, order.ScrappedQuantity);
+        Assert.Equal(0, order.Operations.First().CompletedQuantity);
+        Assert.Equal(7, result.Operations.First().MaxScrapableQuantity);
+        _orderRepo.Verify(r => r.AddConfirmationAsync(It.Is<ProductionOrderConfirmation>(
+            c => c.ScrapQuantity == 3 && c.Quantity == 0 && c.ScrapReason == "Çatlak")), Times.Once);
+    }
+
+    [Fact]
+    public async Task ScrapOperationAsync_ExceedsWip_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        var op1Id = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 5,
+            Status = ProductionOrderStatus.Released,
+            Operations =
+            {
+                new ProductionOrderOperation { Id = op1Id, Sequence = 1, CompletedQuantity = 2, ScrappedQuantity = 2 }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().ScrapOperationAsync(
+                orderId,
+                op1Id,
+                new ScrapProductionOperationDto { ScrapQuantity = 2, ScrapReason = "Fazla" }));
+    }
+
+    [Fact]
+    public async Task ReworkOperationAsync_SendsBackToPreviousOp()
+    {
+        var orderId = Guid.NewGuid();
+        var op1Id = Guid.NewGuid();
+        var op2Id = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 20,
+            Status = ProductionOrderStatus.InProgress,
+            Product = new Product { Name = "Ekran", Sku = "E1" },
+            Operations =
+            {
+                new ProductionOrderOperation
+                {
+                    Id = op1Id,
+                    Sequence = 1,
+                    OperationName = "Montaj",
+                    CompletedQuantity = 10,
+                    Status = ProductionOrderOperationStatus.Completed
+                },
+                new ProductionOrderOperation
+                {
+                    Id = op2Id,
+                    Sequence = 2,
+                    OperationName = "Sevkiyat",
+                    CompletedQuantity = 0,
+                    Status = ProductionOrderOperationStatus.Pending
+                }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        var result = await CreateService().ReworkOperationAsync(
+            orderId,
+            op2Id,
+            new ReworkProductionOperationDto { ReworkQuantity = 4, ReworkReason = "Boyasız" });
+
+        Assert.Equal(6, order.Operations.First(o => o.Id == op1Id).CompletedQuantity);
+        Assert.Equal(4, order.Operations.First(o => o.Id == op2Id).ReworkedQuantity);
+        Assert.Equal(4, order.ReworkedQuantity);
+        Assert.Equal(6, result.Operations.First(o => o.Id == op2Id).MaxCompletableQuantity);
+        _movementRepo.Verify(r => r.AddAsync(It.IsAny<StockMovement>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ReworkOperationAsync_FirstOp_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        var op1Id = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 10,
+            Status = ProductionOrderStatus.Released,
+            Operations =
+            {
+                new ProductionOrderOperation { Id = op1Id, Sequence = 1, CompletedQuantity = 0 }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().ReworkOperationAsync(
+                orderId,
+                op1Id,
+                new ReworkProductionOperationDto { ReworkQuantity = 1, ReworkReason = "X" }));
+    }
+
+    [Fact]
+    public async Task ReverseConfirmationAsync_RestoresReworkCounters()
+    {
+        var orderId = Guid.NewGuid();
+        var op1Id = Guid.NewGuid();
+        var op2Id = Guid.NewGuid();
+        var confirmationId = Guid.NewGuid();
+        var confirmation = new ProductionOrderConfirmation
+        {
+            Id = confirmationId,
+            ProductionOrderId = orderId,
+            ProductionOrderOperationId = op2Id,
+            Quantity = 0,
+            ScrapQuantity = 0,
+            ReworkQuantity = 3,
+            ReworkReason = "Hata",
+            CreatedAt = DateTime.UtcNow
+        };
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 20,
+            Status = ProductionOrderStatus.InProgress,
+            ReworkedQuantity = 3,
+            Product = new Product { Name = "Ekran", Sku = "E1" },
+            Operations =
+            {
+                new ProductionOrderOperation
+                {
+                    Id = op1Id,
+                    Sequence = 1,
+                    CompletedQuantity = 7,
+                    Status = ProductionOrderOperationStatus.InProgress
+                },
+                new ProductionOrderOperation
+                {
+                    Id = op2Id,
+                    Sequence = 2,
+                    CompletedQuantity = 0,
+                    ReworkedQuantity = 3,
+                    Status = ProductionOrderOperationStatus.InProgress
+                }
+            },
+            Confirmations = { confirmation }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+        _unitOfWork.Setup(u => u.SaveChangesAsync(default)).ReturnsAsync(1);
+
+        await CreateService().ReverseConfirmationAsync(orderId, confirmationId);
+
+        Assert.Equal(10, order.Operations.First(o => o.Id == op1Id).CompletedQuantity);
+        Assert.Equal(0, order.Operations.First(o => o.Id == op2Id).ReworkedQuantity);
+        Assert.Equal(0, order.ReworkedQuantity);
+        Assert.True(confirmation.IsReversed);
+    }
+
+    [Fact]
+    public async Task CompleteOperationAsync_GoodScrapRework_WipCap()
+    {
+        var orderId = Guid.NewGuid();
+        var op1Id = Guid.NewGuid();
+        var op2Id = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 10,
+            Status = ProductionOrderStatus.InProgress,
+            Operations =
+            {
+                new ProductionOrderOperation { Id = op1Id, Sequence = 1, CompletedQuantity = 5 },
+                new ProductionOrderOperation { Id = op2Id, Sequence = 2, CompletedQuantity = 0 }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            CreateService().CompleteOperationAsync(
+                orderId,
+                op2Id,
+                new CompleteProductionOperationDto
+                {
+                    Quantity = 2,
+                    ScrapQuantity = 2,
+                    ReworkQuantity = 2,
+                    ScrapReason = "A",
+                    ReworkReason = "B"
+                }));
+    }
+
+    [Fact]
+    public async Task CancelAsync_WithScrap_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 10,
+            Status = ProductionOrderStatus.InProgress,
+            ScrappedQuantity = 2,
+            Operations =
+            {
+                new ProductionOrderOperation
+                {
+                    Id = Guid.NewGuid(),
+                    Sequence = 1,
+                    ScrappedQuantity = 2,
+                    Status = ProductionOrderOperationStatus.InProgress
+                }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => CreateService().CancelAsync(orderId));
+    }
+
+    [Fact]
+    public async Task CancelAsync_WithIssuedLines_Throws()
+    {
+        var orderId = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 10,
+            Status = ProductionOrderStatus.Released,
+            Lines =
+            {
+                new ProductionOrderLine
+                {
+                    Id = Guid.NewGuid(),
+                    RequiredQuantity = 5,
+                    IssuedQuantity = 5
+                }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => CreateService().CancelAsync(orderId));
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReworkOnlyZeroWip_OpPending()
+    {
+        var orderId = Guid.NewGuid();
+        var order = new ProductionOrder
+        {
+            Id = orderId,
+            Quantity = 10,
+            Status = ProductionOrderStatus.InProgress,
+            ReworkedQuantity = 5,
+            Operations =
+            {
+                new ProductionOrderOperation
+                {
+                    Id = Guid.NewGuid(),
+                    Sequence = 1,
+                    CompletedQuantity = 0,
+                    Status = ProductionOrderOperationStatus.Pending
+                },
+                new ProductionOrderOperation
+                {
+                    Id = Guid.NewGuid(),
+                    Sequence = 2,
+                    CompletedQuantity = 0,
+                    ScrappedQuantity = 0,
+                    ReworkedQuantity = 5,
+                    Status = ProductionOrderOperationStatus.InProgress
+                }
+            }
+        };
+        _orderRepo.Setup(r => r.GetByIdAsync(orderId)).ReturnsAsync(order);
+
+        var dto = await CreateService().GetByIdAsync(orderId);
+        Assert.NotNull(dto);
+        var op2 = dto.Operations.OrderBy(o => o.Sequence).Last();
+
+        Assert.Equal(ProductionOrderOperationStatus.Pending, op2.Status);
+        Assert.Equal(5, op2.ReworkedQuantity);
+        Assert.Equal(0, op2.InWipQuantity);
     }
 }

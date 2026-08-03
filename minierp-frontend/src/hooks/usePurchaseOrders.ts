@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { invalidateDashboard } from './useDashboard';
 import type {
   CreatePurchaseOrderDto,
   PurchaseOrder,
@@ -33,7 +34,7 @@ export const useCreatePurchaseOrder = () => {
       const response = await api.post<PurchaseOrder>('/purchase-orders', data);
       return response.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] }); invalidateDashboard(queryClient); },
   });
 };
 
@@ -47,6 +48,7 @@ export const useUpdatePurchaseOrder = () => {
     onSuccess: (_data, vars) => {
       queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['purchaseOrder', vars.id] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -57,7 +59,7 @@ export const useDeletePurchaseOrder = () => {
     mutationFn: async (id: string) => {
       await api.delete(`/purchase-orders/${id}`);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] }); invalidateDashboard(queryClient); },
   });
 };
 
@@ -71,6 +73,7 @@ export const useConfirmPurchaseOrder = () => {
     onSuccess: (_data, id) => {
       queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['purchaseOrder', id] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -85,6 +88,7 @@ export const useCancelPurchaseOrder = () => {
     onSuccess: (_data, id) => {
       queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['purchaseOrder', id] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -100,6 +104,7 @@ export const useReceivePurchaseOrder = () => {
       queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
       queryClient.invalidateQueries({ queryKey: ['purchaseOrder', vars.id] });
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      invalidateDashboard(queryClient);
     },
   });
 };

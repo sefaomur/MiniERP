@@ -1,6 +1,7 @@
 using MiniERP.Application.Common.Interfaces;
 using MiniERP.Application.DTOs.Report;
 using MiniERP.Application.Services.Interfaces;
+using MiniERP.Domain.Entities;
 using MiniERP.Domain.Enums;
 
 namespace MiniERP.Application.Services;
@@ -66,20 +67,20 @@ public class ReportService : IReportService
         var start = (from ?? DateTime.UtcNow.AddDays(-30)).Date;
         var end = (to ?? DateTime.UtcNow).Date.AddDays(1).AddTicks(-1);
 
+        // Satış iadesi / belge iptali cirodan ve maliyetten netlenir.
         var movements = (await _movementRepository.GetAllAsync())
             .Where(m =>
-                m.Type == StockMovementType.Issue &&
-                m.Category == StockMovementCategory.Sales &&
-                m.CreatedAt >= start &&
-                m.CreatedAt <= end)
+                (m.Category == StockMovementCategory.Sales && m.Type == StockMovementType.Issue) ||
+                (m.Category == StockMovementCategory.SalesReturn && m.Type == StockMovementType.Entry))
+            .Where(m => m.CreatedAt >= start && m.CreatedAt <= end)
             .ToList();
 
         var lines = movements
             .GroupBy(m => m.ProductId)
             .Select(g =>
             {
-                var revenue = g.Sum(m => m.Quantity * m.UnitPrice);
-                var cost = g.Sum(m => m.Quantity * m.UnitCost);
+                var revenue = g.Sum(m => SignedQuantity(m) * m.UnitPrice);
+                var cost = g.Sum(m => SignedQuantity(m) * m.UnitCost);
                 var margin = revenue - cost;
 
                 return new ProfitabilityLineDto
@@ -87,7 +88,7 @@ public class ReportService : IReportService
                     ProductId = g.Key,
                     ProductName = g.First().Product?.Name ?? "",
                     Sku = g.First().Product?.Sku ?? "",
-                    SoldQuantity = g.Sum(m => m.Quantity),
+                    SoldQuantity = g.Sum(SignedQuantity),
                     Revenue = revenue,
                     Cost = cost,
                     GrossMargin = margin,
@@ -113,4 +114,7 @@ public class ReportService : IReportService
             Lines = lines
         };
     }
+
+    private static int SignedQuantity(StockMovement movement) =>
+        movement.Category == StockMovementCategory.SalesReturn ? -movement.Quantity : movement.Quantity;
 }

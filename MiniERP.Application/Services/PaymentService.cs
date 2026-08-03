@@ -13,6 +13,7 @@ public class PaymentService : IPaymentService
     private readonly IPaymentRepository _paymentRepository;
     private readonly IInvoiceRepository _invoiceRepository;
     private readonly ICustomerRepository _customerRepository;
+    private readonly ITreasuryAccountRepository _treasuryAccounts;
     private readonly IDocumentNumberService _documentNumbers;
     private readonly IAuditService _auditService;
     private readonly IUnitOfWork _unitOfWork;
@@ -21,6 +22,7 @@ public class PaymentService : IPaymentService
         IPaymentRepository paymentRepository,
         IInvoiceRepository invoiceRepository,
         ICustomerRepository customerRepository,
+        ITreasuryAccountRepository treasuryAccounts,
         IDocumentNumberService documentNumbers,
         IAuditService auditService,
         IUnitOfWork unitOfWork)
@@ -28,6 +30,7 @@ public class PaymentService : IPaymentService
         _paymentRepository = paymentRepository;
         _invoiceRepository = invoiceRepository;
         _customerRepository = customerRepository;
+        _treasuryAccounts = treasuryAccounts;
         _documentNumbers = documentNumbers;
         _auditService = auditService;
         _unitOfWork = unitOfWork;
@@ -54,10 +57,12 @@ public class PaymentService : IPaymentService
             ?? throw new NotFoundException("Cari bulunamadı.");
 
         var invoiceType = ResolveInvoiceType(dto.Direction);
-        if (dto.Direction == PaymentDirection.Incoming && customer.Type != CustomerType.Customer)
+        if (dto.Direction == PaymentDirection.Incoming && !CustomerRolePolicy.CanBuy(customer.Type))
             throw new BusinessRuleException("Tahsilat yalnızca müşteri carisinden yapılabilir.");
-        if (dto.Direction == PaymentDirection.Outgoing && customer.Type != CustomerType.Supplier)
+        if (dto.Direction == PaymentDirection.Outgoing && !CustomerRolePolicy.CanSupply(customer.Type))
             throw new BusinessRuleException("Ödeme yalnızca tedarikçi carisine yapılabilir.");
+
+        var account = await ResolveAccountAsync(dto.AccountId, dto.Method);
 
         var payment = new Payment
         {
@@ -65,6 +70,7 @@ public class PaymentService : IPaymentService
             CustomerId = customer.Id,
             Direction = dto.Direction,
             Method = dto.Method,
+            AccountId = account.Id,
             Amount = dto.Amount,
             PaymentDate = dto.PaymentDate ?? DateTime.UtcNow,
             ReferenceNumber = string.IsNullOrWhiteSpace(dto.ReferenceNumber) ? null : dto.ReferenceNumber.Trim(),
@@ -116,10 +122,17 @@ public class PaymentService : IPaymentService
         return Map(refreshed ?? payment);
     }
 
-    public async Task DeleteAsync(Guid id)
+    public async Task<PaymentDto> CancelAsync(Guid id, CancelPaymentDto dto)
     {
+        var reason = dto?.Reason?.Trim();
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new BusinessRuleException("İptal gerekçesi zorunludur.");
+
         var payment = await _paymentRepository.GetByIdAsync(id)
             ?? throw new NotFoundException("Kayıt bulunamadı.");
+
+        if (payment.IsCancelled)
+            throw new BusinessRuleException("Kayıt zaten iptal edilmiş.");
 
         await _unitOfWork.BeginTransactionAsync();
         try
@@ -135,13 +148,17 @@ public class PaymentService : IPaymentService
                     invoice.Status = InvoiceStatus.Issued;
             }
 
-            _paymentRepository.Remove(payment);
+            // Mali kayıt silinmez; iptal edilir ve cari ekstrede iz bırakır.
+            payment.IsCancelled = true;
+            payment.CancelledAt = DateTime.UtcNow;
+            payment.CancellationReason = reason;
+
             await _auditService.LogAsync(
-                AuditActions.Deleted,
+                AuditActions.Cancelled,
                 AuditEntityTypes.Payment,
                 payment.Id,
                 payment.PaymentNumber,
-                $"Kayıt silindi; mahsuplar geri alındı ({payment.Amount:N2}).");
+                $"Kayıt iptal edildi ({reason}); mahsuplar geri alındı ({payment.Amount:N2}).");
 
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitTransactionAsync();
@@ -151,6 +168,9 @@ public class PaymentService : IPaymentService
             await _unitOfWork.RollbackTransactionAsync();
             throw;
         }
+
+        var refreshed = await _paymentRepository.GetByIdAsync(payment.Id);
+        return Map(refreshed ?? payment);
     }
 
     public async Task<IReadOnlyList<OpenInvoiceDto>> GetOpenInvoicesAsync(Guid customerId, PaymentDirection direction)
@@ -169,36 +189,78 @@ public class PaymentService : IPaymentService
         }).ToList();
     }
 
+    public async Task<AgingReportDto> GetAgingAsync(PaymentDirection direction, DateTime? asOf = null)
+    {
+        var invoices = await _invoiceRepository.GetOpenAsync(ResolveInvoiceType(direction));
+        return AgingCalculator.Build(invoices, direction, asOf?.Date ?? DateTime.UtcNow.Date);
+    }
+
     public async Task<IReadOnlyList<CustomerBalanceDto>> GetBalancesAsync()
     {
         var customers = (await _customerRepository.GetAllAsync()).ToList();
         var invoices = (await _invoiceRepository.GetAllAsync())
-            .Where(i => i.DocumentKind == DocumentKind.Invoice && i.Status != InvoiceStatus.Draft)
+            .Where(i =>
+                (i.DocumentKind == DocumentKind.Invoice ||
+                 i.DocumentKind == DocumentKind.CreditNote ||
+                 i.DocumentKind == DocumentKind.DebitNote) &&
+                i.Status != InvoiceStatus.Draft &&
+                i.Status != InvoiceStatus.Cancelled &&
+                i.Status != InvoiceStatus.Rejected &&
+                i.Status != InvoiceStatus.PendingWarehouse)
             .ToList();
-        var payments = await _paymentRepository.GetAllAsync();
+        var payments = (await _paymentRepository.GetAllAsync())
+            .Where(p => !p.IsCancelled)
+            .ToList();
 
         var invoicesByCustomer = invoices.GroupBy(i => i.CustomerId)
             .ToDictionary(g => g.Key, g => g.ToList());
         var paymentsByCustomer = payments.GroupBy(p => p.CustomerId)
-            .ToDictionary(g => g.Key, g => g.Sum(p => p.Amount));
+            .ToDictionary(g => g.Key, g => g.ToList());
 
         return customers.Select(c =>
         {
-            var customerInvoices = invoicesByCustomer.TryGetValue(c.Id, out var list)
+            var customerDocs = invoicesByCustomer.TryGetValue(c.Id, out var list)
                 ? list
                 : new List<Invoice>();
-            var totalInvoiced = customerInvoices.Sum(i => i.GrandTotal);
-            var totalPaid = paymentsByCustomer.TryGetValue(c.Id, out var paid) ? paid : 0m;
+            var salesDocs = customerDocs.Where(i => i.Type == InvoiceType.Sales).ToList();
+            var purchaseDocs = customerDocs.Where(i => i.Type == InvoiceType.Purchase).ToList();
+            var customerPayments = paymentsByCustomer.TryGetValue(c.Id, out var paymentList)
+                ? paymentList
+                : new List<Payment>();
+
+            static decimal Gross(IEnumerable<Invoice> docs) => docs
+                .Where(i => i.DocumentKind is DocumentKind.Invoice or DocumentKind.DebitNote)
+                .Sum(i => i.GrandTotal);
+            static decimal Credits(IEnumerable<Invoice> docs) => docs
+                .Where(i => i.DocumentKind == DocumentKind.CreditNote)
+                .Sum(i => i.GrandTotal);
+
+            var salesGross = Gross(salesDocs);
+            var purchaseGross = Gross(purchaseDocs);
+            var salesCredits = Credits(salesDocs);
+            var purchaseCredits = Credits(purchaseDocs);
+            var collections = customerPayments
+                .Where(p => p.Direction == PaymentDirection.Incoming)
+                .Sum(p => p.Amount);
+            var outgoingPayments = customerPayments
+                .Where(p => p.Direction == PaymentDirection.Outgoing)
+                .Sum(p => p.Amount);
+            var receivable = salesGross - salesCredits - collections;
+            var payable = purchaseGross - purchaseCredits - outgoingPayments;
 
             return new CustomerBalanceDto
             {
                 CustomerId = c.Id,
                 CustomerName = c.Name,
                 CustomerType = c.Type,
-                TotalInvoiced = totalInvoiced,
-                TotalPaid = totalPaid,
-                Balance = totalInvoiced - totalPaid,
-                OpenInvoiceCount = customerInvoices.Count(i => i.RemainingAmount > 0)
+                TotalInvoiced = salesGross + purchaseGross,
+                TotalPaid = collections + outgoingPayments + salesCredits + purchaseCredits,
+                ReceivableBalance = receivable,
+                PayableBalance = payable,
+                Balance = receivable - payable,
+                OpenInvoiceCount = customerDocs.Count(i =>
+                    (i.DocumentKind == DocumentKind.Invoice || i.DocumentKind == DocumentKind.DebitNote) &&
+                    i.RemainingAmount > 0)
             };
         })
         .OrderByDescending(b => Math.Abs(b.Balance))
@@ -211,20 +273,33 @@ public class PaymentService : IPaymentService
             ?? throw new NotFoundException("Cari bulunamadı.");
 
         var invoices = (await _invoiceRepository.GetByCustomerAsync(customerId))
-            .Where(i => i.Status != InvoiceStatus.Draft)
+            .Where(i => i.Status != InvoiceStatus.Draft
+                && i.Status != InvoiceStatus.Cancelled
+                && i.Status != InvoiceStatus.Rejected)
             .ToList();
-        var payments = await _paymentRepository.GetByCustomerAsync(customerId);
+        var payments = (await _paymentRepository.GetByCustomerAsync(customerId))
+            .Where(p => !p.IsCancelled)
+            .ToList();
 
         var lines = new List<CustomerStatementLineDto>();
-        lines.AddRange(invoices.Select(i => new CustomerStatementLineDto
+        lines.AddRange(invoices.Select(i =>
         {
-            Date = i.IssueDate,
-            DocumentType = "Fatura",
-            DocumentNumber = i.InvoiceNumber,
-            Description = i.Description,
-            Debit = i.GrandTotal,
-            Credit = 0,
-            InvoiceId = i.Id
+            var isCredit = i.DocumentKind == DocumentKind.CreditNote;
+            return new CustomerStatementLineDto
+            {
+                Date = i.IssueDate,
+                DocumentType = i.DocumentKind switch
+                {
+                    DocumentKind.CreditNote => "Alacak dekontu",
+                    DocumentKind.DebitNote => "Borç dekontu",
+                    _ => "Fatura"
+                },
+                DocumentNumber = i.InvoiceNumber,
+                Description = i.Description,
+                Debit = isCredit ? 0 : i.GrandTotal,
+                Credit = isCredit ? i.GrandTotal : 0,
+                InvoiceId = i.Id
+            };
         }));
         lines.AddRange(payments.Select(p => new CustomerStatementLineDto
         {
@@ -284,6 +359,8 @@ public class PaymentService : IPaymentService
                 throw new BusinessRuleException($"Fatura türü işlemle uyumsuz: {invoice.InvoiceNumber}");
             if (invoice.Status is InvoiceStatus.Draft or InvoiceStatus.PendingWarehouse)
                 throw new BusinessRuleException($"Kesinleşmemiş faturaya mahsup yapılamaz: {invoice.InvoiceNumber}");
+            if (invoice.Status == InvoiceStatus.Cancelled)
+                throw new BusinessRuleException($"İptal edilmiş faturaya mahsup yapılamaz: {invoice.InvoiceNumber}");
             if (touchedInvoices.Any(i => i.Id == invoice.Id))
                 throw new BusinessRuleException($"Aynı fatura birden fazla satırda: {invoice.InvoiceNumber}");
             if (request.Amount > invoice.RemainingAmount)
@@ -334,6 +411,34 @@ public class PaymentService : IPaymentService
         }
     }
 
+    private async Task<TreasuryAccount> ResolveAccountAsync(Guid? accountId, PaymentMethod method)
+    {
+        if (accountId is Guid id && id != Guid.Empty)
+        {
+            var account = await _treasuryAccounts.GetByIdAsync(id)
+                ?? throw new NotFoundException("Kasa/banka hesabı bulunamadı.");
+            if (!account.IsActive)
+                throw new BusinessRuleException("Seçilen hesap pasif.");
+            return account;
+        }
+
+        var preferredType = method == PaymentMethod.Cash
+            ? TreasuryAccountType.Cash
+            : TreasuryAccountType.Bank;
+
+        var fallback = await _treasuryAccounts.GetDefaultAsync(preferredType)
+            ?? await _treasuryAccounts.GetDefaultAsync(
+                preferredType == TreasuryAccountType.Cash
+                    ? TreasuryAccountType.Bank
+                    : TreasuryAccountType.Cash);
+
+        if (fallback == null)
+            throw new BusinessRuleException(
+                "Aktif kasa/banka hesabı yok. Önce Hazine hesaplarını oluşturun.");
+
+        return fallback;
+    }
+
     private static InvoiceType ResolveInvoiceType(PaymentDirection direction) =>
         direction == PaymentDirection.Incoming ? InvoiceType.Sales : InvoiceType.Purchase;
 
@@ -348,6 +453,8 @@ public class PaymentService : IPaymentService
             CustomerName = p.Customer?.Name ?? "",
             Direction = p.Direction,
             Method = p.Method,
+            AccountId = p.AccountId,
+            AccountName = p.Account?.Name ?? "",
             Amount = p.Amount,
             AllocatedAmount = allocated,
             UnallocatedAmount = p.Amount - allocated,
@@ -355,6 +462,9 @@ public class PaymentService : IPaymentService
             ReferenceNumber = p.ReferenceNumber,
             Description = p.Description,
             CreatedAt = p.CreatedAt,
+            IsCancelled = p.IsCancelled,
+            CancelledAt = p.CancelledAt,
+            CancellationReason = p.CancellationReason,
             Allocations = p.Allocations.Select(a => new PaymentAllocationDto
             {
                 Id = a.Id,

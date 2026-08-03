@@ -19,6 +19,8 @@ public class PaymentDto
     public string CustomerName { get; set; } = string.Empty;
     public PaymentDirection Direction { get; set; }
     public PaymentMethod Method { get; set; }
+    public Guid AccountId { get; set; }
+    public string AccountName { get; set; } = string.Empty;
     public decimal Amount { get; set; }
     public decimal AllocatedAmount { get; set; }
     public decimal UnallocatedAmount { get; set; }
@@ -26,7 +28,16 @@ public class PaymentDto
     public string? ReferenceNumber { get; set; }
     public string? Description { get; set; }
     public DateTime CreatedAt { get; set; }
+    public bool IsCancelled { get; set; }
+    public DateTime? CancelledAt { get; set; }
+    public string? CancellationReason { get; set; }
     public List<PaymentAllocationDto> Allocations { get; set; } = new();
+}
+
+public class CancelPaymentDto
+{
+    /// <summary>Denetim izi için zorunlu iptal gerekçesi.</summary>
+    public string Reason { get; set; } = string.Empty;
 }
 
 public class CreatePaymentAllocationDto
@@ -40,6 +51,8 @@ public class CreatePaymentDto
     public Guid CustomerId { get; set; }
     public PaymentDirection Direction { get; set; }
     public PaymentMethod Method { get; set; } = PaymentMethod.Cash;
+    /// <summary>Boşsa yönteme göre varsayılan kasa/banka seçilir.</summary>
+    public Guid? AccountId { get; set; }
     public decimal Amount { get; set; }
     public DateTime? PaymentDate { get; set; }
     public string? ReferenceNumber { get; set; }
@@ -72,7 +85,10 @@ public class CustomerBalanceDto
     public decimal TotalInvoiced { get; set; }
     public decimal TotalPaid { get; set; }
 
-    /// <summary>Faturalanan − ödenen. Müşteride alacağımız, tedarikçide borcumuz.</summary>
+    public decimal ReceivableBalance { get; set; }
+    public decimal PayableBalance { get; set; }
+
+    /// <summary>Pozitif = net alacak, negatif = net borç.</summary>
     public decimal Balance { get; set; }
     public int OpenInvoiceCount { get; set; }
 }

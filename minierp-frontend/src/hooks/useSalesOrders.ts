@@ -1,7 +1,9 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../services/api';
+import { invalidateDashboard } from './useDashboard';
 import type {
   CreateSalesOrderDto,
+  FulfillSalesOrderDto,
   SalesOrder,
   SalesOrderAvailability,
   UpdateSalesOrderDto,
@@ -43,7 +45,7 @@ export const useCreateSalesOrder = () => {
       const response = await api.post<SalesOrder>('/sales-orders', data);
       return response.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['salesOrders'] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['salesOrders'] }); invalidateDashboard(queryClient); },
   });
 };
 
@@ -58,6 +60,7 @@ export const useUpdateSalesOrder = () => {
       queryClient.invalidateQueries({ queryKey: ['salesOrders'] });
       queryClient.invalidateQueries({ queryKey: ['salesOrder', vars.id] });
       queryClient.invalidateQueries({ queryKey: ['salesOrderAvailability', vars.id] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -68,7 +71,7 @@ export const useDeleteSalesOrder = () => {
     mutationFn: async (id: string) => {
       await api.delete(`/sales-orders/${id}`);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['salesOrders'] }),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['salesOrders'] }); invalidateDashboard(queryClient); },
   });
 };
 
@@ -83,6 +86,7 @@ export const useConfirmSalesOrder = () => {
       queryClient.invalidateQueries({ queryKey: ['salesOrders'] });
       queryClient.invalidateQueries({ queryKey: ['salesOrder', id] });
       queryClient.invalidateQueries({ queryKey: ['salesOrderAvailability', id] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -97,6 +101,7 @@ export const useCancelSalesOrder = () => {
     onSuccess: (_data, id) => {
       queryClient.invalidateQueries({ queryKey: ['salesOrders'] });
       queryClient.invalidateQueries({ queryKey: ['salesOrder', id] });
+      invalidateDashboard(queryClient);
     },
   });
 };
@@ -104,15 +109,22 @@ export const useCancelSalesOrder = () => {
 export const useFulfillSalesOrder = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string) => {
-      const response = await api.post<SalesOrder>(`/sales-orders/${id}/fulfill`);
+    mutationFn: async ({
+      id,
+      dto,
+    }: {
+      id: string;
+      dto?: FulfillSalesOrderDto;
+    }) => {
+      const response = await api.post<SalesOrder>(`/sales-orders/${id}/fulfill`, dto ?? {});
       return response.data;
     },
-    onSuccess: (_data, id) => {
+    onSuccess: (_data, { id }) => {
       queryClient.invalidateQueries({ queryKey: ['salesOrders'] });
       queryClient.invalidateQueries({ queryKey: ['salesOrder', id] });
       queryClient.invalidateQueries({ queryKey: ['salesOrderAvailability', id] });
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      invalidateDashboard(queryClient);
     },
   });
 };

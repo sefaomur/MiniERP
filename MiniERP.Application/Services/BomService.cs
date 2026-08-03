@@ -18,17 +18,20 @@ public class BomService : IBomService
     private readonly IBomRepository _bomRepository;
     private readonly IProductRepository _productRepository;
     private readonly IOperationRepository _operationRepository;
+    private readonly IWorkCenterRepository _workCenterRepository;
     private readonly IUnitOfWork _unitOfWork;
 
     public BomService(
         IBomRepository bomRepository,
         IProductRepository productRepository,
         IOperationRepository operationRepository,
+        IWorkCenterRepository workCenterRepository,
         IUnitOfWork unitOfWork)
     {
         _bomRepository = bomRepository;
         _productRepository = productRepository;
         _operationRepository = operationRepository;
+        _workCenterRepository = workCenterRepository;
         _unitOfWork = unitOfWork;
     }
 
@@ -80,7 +83,7 @@ public class BomService : IBomService
             throw new BusinessRuleException("Operasyon sıraları benzersiz olmalıdır.");
 
         var orderedOps = operations.OrderBy(o => o.Sequence).ToList();
-        var normalizedOps = new List<(Guid OperationId, int Sequence, int DurationMinutes)>();
+        var normalizedOps = new List<(Guid OperationId, int Sequence, int DurationMinutes, Guid? WorkCenterId)>();
         for (var i = 0; i < orderedOps.Count; i++)
         {
             var opDto = orderedOps[i];
@@ -93,7 +96,23 @@ public class BomService : IBomService
             if (!operation.IsActive)
                 throw new BusinessRuleException($"'{operation.Name}' operasyonu pasif; reçetede kullanılamaz.");
 
-            normalizedOps.Add((opDto.OperationId, i + 1, opDto.DurationMinutes));
+            if (opDto.WorkCenterId.HasValue)
+            {
+                var wc = await _workCenterRepository.GetByIdAsync(opDto.WorkCenterId.Value);
+                if (wc == null)
+                    throw new NotFoundException("İş merkezi bulunamadı.");
+                if (!wc.IsActive)
+                    throw new BusinessRuleException($"'{wc.Name}' iş merkezi pasif.");
+            }
+
+            normalizedOps.Add((opDto.OperationId, i + 1, opDto.DurationMinutes, opDto.WorkCenterId));
+        }
+
+        var opIdSet = normalizedOps.Select(o => o.OperationId).ToHashSet();
+        foreach (var line in dto.Lines)
+        {
+            if (line.BackflushOperationId.HasValue && !opIdSet.Contains(line.BackflushOperationId.Value))
+                throw new BusinessRuleException("Backflush operasyonu reçetedeki operasyonlardan biri olmalıdır.");
         }
 
         await _unitOfWork.BeginTransactionAsync();
@@ -113,13 +132,15 @@ public class BomService : IBomService
                     Lines = dto.Lines.Select(l => new BomLine
                     {
                         ComponentProductId = l.ComponentProductId,
-                        Quantity = l.Quantity
+                        Quantity = l.Quantity,
+                        BackflushOperationId = l.BackflushOperationId
                     }).ToList(),
                     Operations = normalizedOps.Select(o => new BomOperation
                     {
                         OperationId = o.OperationId,
                         Sequence = o.Sequence,
-                        DurationMinutes = o.DurationMinutes
+                        DurationMinutes = o.DurationMinutes,
+                        WorkCenterId = o.WorkCenterId
                     }).ToList()
                 };
                 await _bomRepository.AddAsync(bom);
@@ -185,6 +206,9 @@ public class BomService : IBomService
                 Id = o.Id,
                 OperationId = o.OperationId,
                 OperationName = o.Operation?.Name ?? "Bilinmiyor",
+                WorkCenterId = o.WorkCenterId,
+                WorkCenterCode = o.WorkCenter?.Code,
+                WorkCenterName = o.WorkCenter?.Name,
                 Sequence = o.Sequence,
                 DurationMinutes = o.DurationMinutes
             })
@@ -203,7 +227,9 @@ public class BomService : IBomService
                 ComponentProductName = l.ComponentProduct?.Name ?? "Bilinmiyor",
                 ComponentSku = l.ComponentProduct?.Sku ?? "",
                 ComponentProductType = l.ComponentProduct?.ProductType ?? ProductType.RawMaterial,
-                Quantity = l.Quantity
+                Quantity = l.Quantity,
+                BackflushOperationId = l.BackflushOperationId,
+                BackflushOperationName = l.BackflushOperation?.Name
             }).ToList(),
             Operations = operations,
             TotalDurationMinutes = operations.Sum(o => o.DurationMinutes)

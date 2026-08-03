@@ -71,6 +71,9 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
     if (trackLots && isEntry && !formData.lotNumber.trim()) {
       return toast.error('Parti takibi açık ürünlerde giriş için parti numarası zorunludur.');
     }
+    if (trackLots && isEntry && !formData.expiryDate) {
+      return toast.error('Parti takibi açık ürünlerde giriş için SKT zorunludur.');
+    }
 
     createMutation.mutate(
       {
@@ -191,9 +194,10 @@ export const MovementFormModal = ({ isOpen, onClose, title }: MovementFormModalP
             </div>
             {isEntry && (
               <div>
-                <label className="field-label">SKT (opsiyonel)</label>
+                <label className="field-label">SKT *</label>
                 <input
                   type="date"
+                  required
                   className="field-input"
                   value={formData.expiryDate}
                   onChange={e => setFormData({ ...formData, expiryDate: e.target.value })}

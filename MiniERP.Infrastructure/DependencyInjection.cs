@@ -40,11 +40,14 @@ public static class DependencyInjection
         services.AddScoped<ISalesOrderRepository, SalesOrderRepository>();
         services.AddScoped<IPurchaseOrderRepository, PurchaseOrderRepository>();
         services.AddScoped<IPaymentRepository, PaymentRepository>();
+        services.AddScoped<ITreasuryAccountRepository, TreasuryAccountRepository>();
+        services.AddScoped<IAccountReconciliationRepository, AccountReconciliationRepository>();
         services.AddScoped<IProductionOrderRepository, ProductionOrderRepository>();
         services.AddScoped<IInventoryLotRepository, InventoryLotRepository>();
         services.AddScoped<IWarehouseRepository, WarehouseRepository>();
         services.AddScoped<IProductStockRepository, ProductStockRepository>();
         services.AddScoped<IStockTransferRepository, StockTransferRepository>();
+        services.AddScoped<IWorkCenterRepository, WorkCenterRepository>();
 
         return services;
     }

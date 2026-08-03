@@ -8,7 +8,16 @@ import { ModalFormFooter } from '../components/ModalFormFooter';
 import { useCreateWarehouse, useUpdateWarehouse, useWarehouses } from '../hooks/useWarehouses';
 import { useToast } from '../components/feedback';
 import { can } from '../auth/permissions';
-import type { Warehouse } from '../types';
+import { WarehouseKind, type Warehouse } from '../types';
+
+const kindLabel = (k: WarehouseKind) => {
+  switch (k) {
+    case WarehouseKind.Storage: return 'Depolama';
+    case WarehouseKind.Wip: return 'WIP';
+    case WarehouseKind.Quarantine: return 'Karantina';
+    default: return '-';
+  }
+};
 
 export const WarehouseList = () => {
   const toast = useToast();
@@ -18,16 +27,28 @@ export const WarehouseList = () => {
   const updateMutation = useUpdateWarehouse();
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Warehouse | null>(null);
-  const [form, setForm] = useState({ code: '', name: '', isDefault: false, isActive: true });
+  const [form, setForm] = useState({
+    code: '',
+    name: '',
+    kind: WarehouseKind.Storage,
+    isDefault: false,
+    isActive: true,
+  });
 
   const openCreate = () => {
-    setForm({ code: '', name: '', isDefault: false, isActive: true });
+    setForm({ code: '', name: '', kind: WarehouseKind.Storage, isDefault: false, isActive: true });
     setCreateOpen(true);
   };
 
   const openEdit = (w: Warehouse) => {
     setEditing(w);
-    setForm({ code: w.code, name: w.name, isDefault: w.isDefault, isActive: w.isActive });
+    setForm({
+      code: w.code,
+      name: w.name,
+      kind: w.kind ?? WarehouseKind.Storage,
+      isDefault: w.isDefault,
+      isActive: w.isActive,
+    });
   };
 
   return (
@@ -64,6 +85,11 @@ export const WarehouseList = () => {
             header: 'Ad',
             searchValue: w => w.name,
             cell: w => w.name,
+          },
+          {
+            id: 'kind',
+            header: 'Tür',
+            cell: w => kindLabel(w.kind),
           },
           {
             id: 'isDefault',
@@ -109,7 +135,7 @@ export const WarehouseList = () => {
           onSubmit={e => {
             e.preventDefault();
             createMutation.mutate(
-              { code: form.code, name: form.name, isDefault: form.isDefault },
+              { code: form.code, name: form.name, kind: form.kind, isDefault: form.isDefault },
               {
                 onSuccess: () => setCreateOpen(false),
                 onError: err => toast.apiError(err, 'Depo oluşturulamadı.'),
@@ -124,6 +150,18 @@ export const WarehouseList = () => {
           <div>
             <label className="field-label">Ad</label>
             <input required className="field-input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          </div>
+          <div>
+            <label className="field-label">Tür</label>
+            <select
+              className="field-input"
+              value={form.kind}
+              onChange={e => setForm({ ...form, kind: Number(e.target.value) as WarehouseKind })}
+            >
+              <option value={WarehouseKind.Storage}>Depolama</option>
+              <option value={WarehouseKind.Wip}>WIP</option>
+              <option value={WarehouseKind.Quarantine}>Karantina</option>
+            </select>
           </div>
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input
@@ -164,6 +202,18 @@ export const WarehouseList = () => {
           <div>
             <label className="field-label">Ad</label>
             <input required className="field-input" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          </div>
+          <div>
+            <label className="field-label">Tür</label>
+            <select
+              className="field-input"
+              value={form.kind}
+              onChange={e => setForm({ ...form, kind: Number(e.target.value) as WarehouseKind })}
+            >
+              <option value={WarehouseKind.Storage}>Depolama</option>
+              <option value={WarehouseKind.Wip}>WIP</option>
+              <option value={WarehouseKind.Quarantine}>Karantina</option>
+            </select>
           </div>
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input

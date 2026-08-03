@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Edit, Eye, Plus, Trash2, Truck, XCircle } from 'lucide-react';
 import { Modal } from '../components/Modal';
@@ -25,8 +25,10 @@ import {
   useSalesOrderAvailability,
 } from '../hooks/useSalesOrders';
 import {
+  CustomerType,
   SalesOrderStatus,
   SuggestedStockAction,
+  type FulfillSalesOrderDto,
   type Product,
   type UpsertSalesOrderLineDto,
 } from '../types';
@@ -36,17 +38,21 @@ const statusLabel = (s: SalesOrderStatus) => {
     case SalesOrderStatus.Draft: return 'Taslak';
     case SalesOrderStatus.Confirmed: return 'Onaylı';
     case SalesOrderStatus.Cancelled: return 'İptal';
+    case SalesOrderStatus.Shipping: return 'Depo onayı bekliyor';
     case SalesOrderStatus.Fulfilled: return 'Sevk edildi';
+    case SalesOrderStatus.PartiallyFulfilled: return 'Kısmi sevk';
     default: return '-';
   }
 };
 
-const statusTone = (s: SalesOrderStatus): 'slate' | 'emerald' | 'rose' | 'blue' => {
+const statusTone = (s: SalesOrderStatus): 'slate' | 'emerald' | 'rose' | 'blue' | 'violet' | 'amber' => {
   switch (s) {
     case SalesOrderStatus.Draft: return 'slate';
     case SalesOrderStatus.Confirmed: return 'emerald';
     case SalesOrderStatus.Cancelled: return 'rose';
+    case SalesOrderStatus.Shipping: return 'violet';
     case SalesOrderStatus.Fulfilled: return 'blue';
+    case SalesOrderStatus.PartiallyFulfilled: return 'amber';
     default: return 'slate';
   }
 };
@@ -64,6 +70,13 @@ export const Orders = () => {
   const { data: products } = useProducts();
   const { data: customerPrices } = useCustomerPrices();
   const { data: warehouses } = useWarehouses();
+  const eligibleCustomers = useMemo(
+    () =>
+      (customers ?? []).filter(
+        c => c.type === CustomerType.Customer || c.type === CustomerType.Both
+      ),
+    [customers]
+  );
 
   const createMutation = useCreateSalesOrder();
   const updateMutation = useUpdateSalesOrder();
@@ -75,12 +88,15 @@ export const Orders = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [fulfillTargetId, setFulfillTargetId] = useState<string | null>(null);
   const [bomProduct, setBomProduct] = useState<Product | null>(null);
 
   const [customerId, setCustomerId] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [description, setDescription] = useState('');
   const [orderDate, setOrderDate] = useState<string | null>(null);
+  const [requestedDeliveryDate, setRequestedDeliveryDate] = useState('');
+  const [paymentTermDays, setPaymentTermDays] = useState('');
   const [lines, setLines] = useState<LineForm[]>([
     { key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 },
   ]);
@@ -112,6 +128,8 @@ export const Orders = () => {
     setWarehouseId(defaultWarehouseId);
     setDescription('');
     setOrderDate(null);
+    setRequestedDeliveryDate('');
+    setPaymentTermDays('');
     setLines([{ key: crypto.randomUUID(), productId: '', quantity: 1, unitPrice: 0 }]);
   };
 
@@ -121,20 +139,24 @@ export const Orders = () => {
     setIsFormOpen(true);
   };
 
-  const openEdit = (
-    id: string,
-    orderCustomerId: string,
-    orderWarehouseId: string | null | undefined,
-    orderDescription: string | null | undefined,
-    orderLines: UpsertSalesOrderLineDto[],
-    existingOrderDate: string
-  ) => {
-    setEditingId(id);
-    setCustomerId(orderCustomerId);
-    setWarehouseId(orderWarehouseId ?? defaultWarehouseId);
-    setDescription(orderDescription ?? '');
-    setOrderDate(existingOrderDate);
-    setLines(orderLines.map(l => ({ ...l, key: crypto.randomUUID() })));
+  const openEdit = (o: {
+    id: string;
+    customerId: string;
+    warehouseId?: string | null;
+    description?: string | null;
+    orderDate: string;
+    requestedDeliveryDate?: string | null;
+    paymentTermDays?: number | null;
+    lines: UpsertSalesOrderLineDto[];
+  }) => {
+    setEditingId(o.id);
+    setCustomerId(o.customerId);
+    setWarehouseId(o.warehouseId ?? defaultWarehouseId);
+    setDescription(o.description ?? '');
+    setOrderDate(o.orderDate);
+    setRequestedDeliveryDate(o.requestedDeliveryDate?.slice(0, 10) ?? '');
+    setPaymentTermDays(o.paymentTermDays != null ? String(o.paymentTermDays) : '');
+    setLines(o.lines.map(l => ({ ...l, key: crypto.randomUUID() })));
     setIsFormOpen(true);
   };
 
@@ -165,6 +187,8 @@ export const Orders = () => {
       customerId,
       warehouseId: warehouseId || null,
       description: description || null,
+      requestedDeliveryDate: requestedDeliveryDate || null,
+      paymentTermDays: paymentTermDays === '' ? null : Number(paymentTermDays),
       lines: validLines.map(({ productId, quantity, unitPrice }) => ({ productId, quantity, unitPrice })),
     };
     const onError = (err: unknown) => toast.apiError(err);
@@ -253,7 +277,7 @@ export const Orders = () => {
                     <button
                       type="button"
                       className="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50"
-                      onClick={() => openEdit(o.id, o.customerId, o.warehouseId, o.description, o.lines, o.orderDate)}
+                      onClick={() => openEdit(o)}
                       aria-label="Düzenle"
                       title="Düzenle"
                     >
@@ -297,32 +321,22 @@ export const Orders = () => {
                     </button>
                   </>
                 )}
-                {o.status === SalesOrderStatus.Confirmed && (
+                {(o.status === SalesOrderStatus.Confirmed
+                  || o.status === SalesOrderStatus.PartiallyFulfilled
+                  || (o.status === SalesOrderStatus.Shipping
+                    && o.lines.some(l => l.remainingQuantity > 0))) && (
                   <>
                     <button
                       type="button"
                       className="rounded-lg p-1.5 text-blue-600 hover:bg-blue-50 disabled:opacity-50"
                       disabled={fulfillMutation.isPending}
                       aria-label="Sevk oluştur"
-                      title="Sevk oluştur"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: 'Sevk belgesi oluştur',
-                          message: 'Onaylı siparişten irsaliye oluşturulsun mu? Belge depo onayına düşer.',
-                          confirmLabel: 'Oluştur',
-                          tone: 'primary',
-                        });
-                        if (!ok) return;
-                        fulfillMutation.mutate(o.id, {
-                          onSuccess: (data) => {
-                            toast.success(`Sevk belgesi oluşturuldu: ${data.fulfilledInvoiceNumber ?? '—'}. Depo Onayı’ndan stok uygulayın.`);
-                          },
-                          onError: err => toast.apiError(err),
-                        });
-                      }}
+                      title="Sevk irsaliyesi oluştur (kısmi sevk desteklenir)"
+                      onClick={() => setFulfillTargetId(o.id)}
                     >
                       <Truck size={16} />
                     </button>
+                    {o.status === SalesOrderStatus.Confirmed && (
                     <button
                       type="button"
                       className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
@@ -341,20 +355,44 @@ export const Orders = () => {
                     >
                       <XCircle size={16} />
                     </button>
+                    )}
                   </>
                 )}
-                {o.status === SalesOrderStatus.Fulfilled && o.fulfilledInvoiceNumber && (
+                {(o.status === SalesOrderStatus.Fulfilled
+                  || o.status === SalesOrderStatus.Shipping
+                  || o.status === SalesOrderStatus.PartiallyFulfilled)
+                  && o.lastFulfilledInvoiceNumber && (
                   <Link
                     to="/warehouse"
                     className="inline-flex items-center px-2 text-xs font-medium text-blue-600 hover:underline"
                   >
-                    Belge: {o.fulfilledInvoiceNumber}
+                    Son belge: {o.lastFulfilledInvoiceNumber}
                   </Link>
                 )}
               </div>
             ),
           },
         ]}
+      />
+
+      <FulfillModal
+        orderId={fulfillTargetId}
+        onClose={() => setFulfillTargetId(null)}
+        isPending={fulfillMutation.isPending}
+        onFulfill={(id, data) => {
+          fulfillMutation.mutate(
+            { id, dto: data },
+            {
+              onSuccess: result => {
+                toast.success(
+                  `Sevk belgesi oluşturuldu: ${result.lastFulfilledInvoiceNumber ?? '—'}. Depo Onayı’ndan stok uygulayın.`,
+                );
+                setFulfillTargetId(null);
+              },
+              onError: err => toast.apiError(err),
+            },
+          );
+        }}
       />
 
       <Modal
@@ -370,10 +408,17 @@ export const Orders = () => {
               required
               className="field-input"
               value={customerId}
-              onChange={e => setCustomerId(e.target.value)}
+              onChange={e => {
+                const id = e.target.value;
+                setCustomerId(id);
+                const c = eligibleCustomers.find(x => x.id === id);
+                if (c?.defaultPaymentTermDays != null && paymentTermDays === '') {
+                  setPaymentTermDays(String(c.defaultPaymentTermDays));
+                }
+              }}
             >
               <option value="">Seçiniz...</option>
-              {(customers ?? []).map(c => (
+              {eligibleCustomers.map(c => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
@@ -390,6 +435,29 @@ export const Orders = () => {
                 <option key={w.id} value={w.id}>{w.name} ({w.code})</option>
               ))}
             </select>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="field-label">Teslim tarihi</label>
+              <input
+                type="date"
+                className="field-input"
+                value={requestedDeliveryDate}
+                onChange={e => setRequestedDeliveryDate(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="field-label">Vade (gün)</label>
+              <input
+                type="number"
+                min={0}
+                max={3650}
+                className="field-input"
+                placeholder="Cari varsayılanı"
+                value={paymentTermDays}
+                onChange={e => setPaymentTermDays(e.target.value)}
+              />
+            </div>
           </div>
           <div>
             <label className="field-label">Açıklama</label>
@@ -506,6 +574,18 @@ function OrderDetailModal({
               <div className="text-xs text-slate-500">Tarih</div>
               <div>{new Date(order.orderDate).toLocaleDateString('tr-TR')}</div>
             </div>
+            {order.requestedDeliveryDate && (
+              <div>
+                <div className="text-xs text-slate-500">Teslim tarihi</div>
+                <div>{new Date(order.requestedDeliveryDate).toLocaleDateString('tr-TR')}</div>
+              </div>
+            )}
+            {order.paymentTermDays != null && (
+              <div>
+                <div className="text-xs text-slate-500">Vade</div>
+                <div>{order.paymentTermDays} gün</div>
+              </div>
+            )}
             <div>
               <div className="text-xs text-slate-500">Durum</div>
               <StatusBadge tone={statusTone(order.status)}>{statusLabel(order.status)}</StatusBadge>
@@ -529,7 +609,10 @@ function OrderDetailModal({
               <thead className="bg-slate-50 border-b">
                 <tr>
                   <th className="px-3 py-2 text-left">Ürün</th>
-                  <th className="px-3 py-2 text-right">Miktar</th>
+                  <th className="px-3 py-2 text-right">Sipariş</th>
+                  <th className="px-3 py-2 text-right">Sevk</th>
+                  <th className="px-3 py-2 text-right">Teslim</th>
+                  <th className="px-3 py-2 text-right">Kalan</th>
                   <th className="px-3 py-2 text-right">Birim Fiyat</th>
                   <th className="px-3 py-2 text-right">Toplam</th>
                 </tr>
@@ -539,11 +622,28 @@ function OrderDetailModal({
                   <tr key={l.id}>
                     <td className="px-3 py-2">{l.productName} <span className="text-slate-400 text-xs">({l.sku})</span></td>
                     <td className="px-3 py-2 text-right">{l.quantity}</td>
+                    <td className="px-3 py-2 text-right">{l.shippedQuantity}</td>
+                    <td className="px-3 py-2 text-right">{l.deliveredQuantity}</td>
+                    <td className="px-3 py-2 text-right">{l.remainingQuantity}</td>
                     <td className="px-3 py-2 text-right">{money(l.unitPrice)}</td>
                     <td className="px-3 py-2 text-right font-medium">{money(l.lineTotal)}</td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot className="border-t bg-slate-50 text-sm">
+                <tr>
+                  <td colSpan={6} className="px-3 py-1.5 text-right text-slate-500">Ara toplam</td>
+                  <td className="px-3 py-1.5 text-right">{money(order.subTotal)}</td>
+                </tr>
+                <tr>
+                  <td colSpan={6} className="px-3 py-1.5 text-right text-slate-500">Vergi (varsayılan)</td>
+                  <td className="px-3 py-1.5 text-right">{money(order.taxTotal)}</td>
+                </tr>
+                <tr>
+                  <td colSpan={6} className="px-3 py-1.5 text-right font-semibold text-slate-700">Genel toplam</td>
+                  <td className="px-3 py-1.5 text-right font-bold text-slate-900">{money(order.grandTotal)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
 
@@ -614,6 +714,149 @@ function OrderDetailModal({
           <div className="flex justify-end">
             <button type="button" onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg">
               Kapat
+            </button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function FulfillModal({
+  orderId,
+  onClose,
+  onFulfill,
+  isPending,
+}: {
+  orderId: string | null;
+  onClose: () => void;
+  onFulfill: (id: string, data: FulfillSalesOrderDto) => void;
+  isPending: boolean;
+}) {
+  const toast = useToast();
+  const { data: order, isLoading } = useSalesOrder(orderId);
+  const [qtyByProduct, setQtyByProduct] = useState<Record<string, number>>({});
+  const [description, setDescription] = useState('');
+
+  useEffect(() => {
+    setQtyByProduct({});
+    setDescription('');
+  }, [orderId]);
+
+  const remainingLines = (order?.lines ?? []).filter(l => l.remainingQuantity > 0);
+
+  const submit = () => {
+    if (!order) return;
+
+    const touched = remainingLines.filter(l =>
+      Object.prototype.hasOwnProperty.call(qtyByProduct, l.productId),
+    );
+    let lines: { productId: string; quantity: number }[] | undefined;
+    if (touched.length > 0) {
+      const partial = touched
+        .map(l => ({ productId: l.productId, quantity: qtyByProduct[l.productId] }))
+        .filter(l => l.quantity > 0);
+      if (partial.length === 0) {
+        toast.error('Sevk için en az bir pozitif miktar girin.');
+        return;
+      }
+      for (const line of partial) {
+        const rem = remainingLines.find(l => l.productId === line.productId)?.remainingQuantity ?? 0;
+        if (line.quantity > rem) {
+          toast.error('Sevk miktarı kalan sipariş miktarını aşamaz.');
+          return;
+        }
+      }
+      lines = partial;
+    }
+
+    onFulfill(order.id, {
+      description: description.trim() || null,
+      lines,
+    });
+  };
+
+  return (
+    <Modal
+      isOpen={!!orderId}
+      onClose={onClose}
+      title={order ? `Sevk: ${order.orderNumber}` : 'Sevk'}
+      maxWidthClass="max-w-xl"
+    >
+      {isLoading && <LoadingBlock rows={5} />}
+      {order && (
+        <div className="space-y-4">
+          <p className="text-sm text-slate-500">
+            Miktar boş bırakılırsa kalan tüm kalemler sevk edilir. Stok Depo Onayı sonrası çıkar;
+            aynı siparişten birden fazla irsaliye oluşturulabilir.
+          </p>
+
+          <div>
+            <label className="field-label" htmlFor="fulfill-desc">
+              Açıklama
+            </label>
+            <input
+              id="fulfill-desc"
+              className="field-input"
+              placeholder="Opsiyonel"
+              value={description}
+              onChange={e => setDescription(e.target.value)}
+              maxLength={500}
+            />
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Sevk miktarları
+            </div>
+            {remainingLines.length === 0 ? (
+              <p className="text-sm text-slate-500">Sevk edilecek kalan miktar yok.</p>
+            ) : (
+              remainingLines.map(l => (
+                <div key={l.id} className="flex items-center gap-3 text-sm">
+                  <div className="flex-1">
+                    <div className="font-medium">{l.productName}</div>
+                    <div className="text-xs text-slate-500">
+                      Sipariş {l.quantity} · Teslim {l.deliveredQuantity} · Kalan {l.remainingQuantity}
+                      {l.pendingWarehouseQuantity > 0 &&
+                        ` · Depo bekleyen ${l.pendingWarehouseQuantity}`}
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={l.remainingQuantity}
+                    placeholder={`${l.remainingQuantity}`}
+                    className="field-input w-24 py-1.5"
+                    value={qtyByProduct[l.productId] ?? ''}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      setQtyByProduct(prev => {
+                        if (raw === '') {
+                          const next = { ...prev };
+                          delete next[l.productId];
+                          return next;
+                        }
+                        return { ...prev, [l.productId]: Number(raw) };
+                      });
+                    }}
+                  />
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="btn-secondary">
+              Vazgeç
+            </button>
+            <button
+              type="button"
+              disabled={isPending || remainingLines.length === 0}
+              className="btn-primary"
+              onClick={submit}
+            >
+              İrsaliye oluştur
             </button>
           </div>
         </div>

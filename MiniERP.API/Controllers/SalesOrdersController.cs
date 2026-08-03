@@ -72,6 +72,6 @@ public class SalesOrdersController : ControllerBase
         Ok(await _service.CancelAsync(id));
 
     [HttpPost("{id:guid}/fulfill")]
-    public async Task<IActionResult> Fulfill(Guid id) =>
-        Ok(await _service.FulfillAsync(id));
+    public async Task<IActionResult> Fulfill(Guid id, [FromBody] FulfillSalesOrderDto? dto = null) =>
+        Ok(await _service.FulfillAsync(id, dto));
 }

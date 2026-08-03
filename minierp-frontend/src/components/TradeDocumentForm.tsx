@@ -6,6 +6,7 @@ import { useCustomerPrices } from '../hooks/useCustomerPrices';
 import { useTaxDefinitions } from '../hooks/useTaxDefinitions';
 import { useToast } from './feedback';
 import {
+  CustomerType,
   DocumentKind,
   TaxApplicability,
   type BasketLine,
@@ -63,8 +64,18 @@ export const TradeDocumentForm = ({ mode, onSubmit, isSubmitting, resetToken = 0
   const isWaybill = documentKind === DocumentKind.Waybill;
 
   const filteredCustomers = useMemo(() => {
-    if (isPurchase) return customers?.filter(c => c.type === 2) ?? [];
-    return customers?.filter(c => c.type === 1) ?? [];
+    if (isPurchase) {
+      return (
+        customers?.filter(
+          c => c.type === CustomerType.Supplier || c.type === CustomerType.Both
+        ) ?? []
+      );
+    }
+    return (
+      customers?.filter(
+        c => c.type === CustomerType.Customer || c.type === CustomerType.Both
+      ) ?? []
+    );
   }, [customers, isPurchase]);
 
   const selectedParty = filteredCustomers.find(c => c.id === partyId);

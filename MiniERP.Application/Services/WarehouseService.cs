@@ -4,6 +4,7 @@ using MiniERP.Application.DTOs.Warehouse;
 using MiniERP.Application.Services.Interfaces;
 using MiniERP.Domain.Common;
 using MiniERP.Domain.Entities;
+using MiniERP.Domain.Enums;
 
 namespace MiniERP.Application.Services;
 
@@ -53,8 +54,6 @@ public class WarehouseService : IWarehouseService
 
     public async Task EnsureDefaultWarehouseAsync(string tenantId)
     {
-        // Tenant filter uses current provider; register sets tenant via new user before Save —
-        // call only when TenantId already matches context, or insert with explicit TenantId.
         var existing = await _warehouseRepository.GetDefaultAsync();
         if (existing != null)
             return;
@@ -64,9 +63,29 @@ public class WarehouseService : IWarehouseService
             TenantId = tenantId,
             Code = "ANA",
             Name = "Ana Depo",
+            Kind = WarehouseKind.Storage,
             IsDefault = true,
             IsActive = true
         });
+    }
+
+    public async Task EnsureWipWarehouseAsync(string? tenantId = null)
+    {
+        var all = await _warehouseRepository.GetAllAsync();
+        if (all.Any(w => w.Kind == WarehouseKind.Wip && w.IsActive))
+            return;
+
+        var tid = tenantId ?? _tenantProvider.GetTenantId();
+        await _warehouseRepository.AddAsync(new Warehouse
+        {
+            TenantId = tid,
+            Code = "WIP",
+            Name = "Üretim WIP",
+            Kind = WarehouseKind.Wip,
+            IsDefault = false,
+            IsActive = true
+        });
+        await _unitOfWork.SaveChangesAsync();
     }
 
     public async Task<WarehouseDto> CreateAsync(CreateWarehouseDto dto)
@@ -83,6 +102,7 @@ public class WarehouseService : IWarehouseService
         {
             Code = code,
             Name = dto.Name.Trim(),
+            Kind = dto.Kind,
             IsDefault = dto.IsDefault || !hasAny,
             IsActive = true
         };
@@ -105,8 +125,6 @@ public class WarehouseService : IWarehouseService
         if (!dto.IsActive && warehouse.IsDefault)
             throw new BusinessRuleException("Varsayılan depo pasifleştirilemez. Önce başka depoyu varsayılan yapın.");
 
-        // Varsayılan bayrağı doğrudan kaldırılırsa tenant varsayılansız kalır ve
-        // depo seçilmeyen her işlem hata verir; devri başka depoyu varsayılan yaparak yapın.
         if (!dto.IsDefault && warehouse.IsDefault)
             throw new BusinessRuleException("Varsayılan depo işareti kaldırılamaz. Önce başka bir depoyu varsayılan yapın.");
 
@@ -115,6 +133,7 @@ public class WarehouseService : IWarehouseService
 
         warehouse.Code = code;
         warehouse.Name = dto.Name.Trim();
+        warehouse.Kind = dto.Kind;
         warehouse.IsDefault = dto.IsDefault;
         warehouse.IsActive = dto.IsActive;
         warehouse.UpdatedAt = DateTime.UtcNow;
@@ -139,6 +158,7 @@ public class WarehouseService : IWarehouseService
         Id = w.Id,
         Code = w.Code,
         Name = w.Name,
+        Kind = w.Kind,
         IsDefault = w.IsDefault,
         IsActive = w.IsActive
     };

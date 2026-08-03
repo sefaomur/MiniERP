@@ -61,12 +61,17 @@ export interface BomLine {
   componentSku: string;
   componentProductType: ProductType;
   quantity: number;
+  backflushOperationId?: string | null;
+  backflushOperationName?: string | null;
 }
 
 export interface BomOperation {
   id: string;
   operationId: string;
   operationName: string;
+  workCenterId?: string | null;
+  workCenterCode?: string | null;
+  workCenterName?: string | null;
   sequence: number;
   durationMinutes: number;
 }
@@ -84,12 +89,14 @@ export interface Bom {
 export interface UpsertBomLineDto {
   componentProductId: string;
   quantity: number;
+  backflushOperationId?: string | null;
 }
 
 export interface UpsertBomOperationDto {
   operationId: string;
   sequence: number;
   durationMinutes: number;
+  workCenterId?: string | null;
 }
 
 export interface UpsertBomDto {
@@ -113,12 +120,22 @@ export interface UpdateOperationDto {
   isActive: boolean;
 }
 
+export enum CustomerType {
+  Customer = 1,
+  Supplier = 2,
+  Both = 3,
+}
+
 export interface Customer {
   id: string;
   name: string;
-  taxNumber?: string;
-  phone?: string;
-  email?: string;
+  taxNumber?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  defaultPaymentTermDays?: number | null;
+  creditLimit?: number | null;
   type: number;
 }
 
@@ -137,6 +154,227 @@ export interface DashboardKpi {
 export interface WeeklySales {
   day: string;
   total: number;
+}
+
+export interface DashboardOrderQueueItem {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  orderDate: string;
+  lineCount: number;
+  status: SalesOrderStatus;
+}
+
+export interface DashboardPurchaseOrderQueueItem {
+  id: string;
+  orderNumber: string;
+  supplierName: string;
+  orderDate: string;
+  status: PurchaseOrderStatus;
+  remainingQtySum: number;
+  lastReceivedInvoiceNumber?: string;
+}
+
+export interface DashboardProductionOrderQueueItem {
+  id: string;
+  orderNumber: string;
+  productName: string;
+  quantity: number;
+  status: ProductionOrderStatus;
+  nextOperationName?: string;
+  completedOperationCount: number;
+  totalOperationCount: number;
+  createdAt: string;
+}
+
+export interface DashboardInvoiceQueueItem {
+  id: string;
+  invoiceNumber: string;
+  type: InvoiceType;
+  documentKind: DocumentKind;
+  status: InvoiceStatus;
+  customerName: string;
+  grandTotal: number;
+  remainingAmount: number;
+  issueDate: string;
+  lineCount: number;
+  ageDays: number;
+}
+
+export interface DashboardCriticalStockItem {
+  productId: string;
+  name: string;
+  sku: string;
+  currentStock: number;
+  criticalStockLevel: number;
+  shortage: number;
+}
+
+export interface DashboardShortageItem {
+  salesOrderId?: string;
+  salesOrderNumber?: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  shortageQty: number;
+  suggestedAction: string;
+}
+
+export interface DashboardSuggestionItem {
+  productId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  availableQty: number;
+  salesOrderNumber?: string;
+  action: string;
+}
+
+export interface DashboardProductionShortageItem {
+  orderId: string;
+  orderNumber: string;
+  componentName: string;
+  requiredQty: number;
+  currentStock: number;
+}
+
+export interface DashboardPaymentQueueItem {
+  id: string;
+  paymentNumber: string;
+  customerName: string;
+  direction: PaymentDirection;
+  unallocatedAmount: number;
+  paymentDate: string;
+}
+
+export interface DashboardBalanceItem {
+  customerId: string;
+  customerName: string;
+  customerType: number;
+  balance: number;
+  openInvoiceCount: number;
+}
+
+export interface DashboardTransferQueueItem {
+  id: string;
+  transferNumber: string;
+  fromWarehouseName: string;
+  toWarehouseName: string;
+  createdAt: string;
+}
+
+export interface DashboardMovementItem {
+  id: string;
+  productName: string;
+  type: StockMovementType;
+  category: StockMovementCategory;
+  quantity: number;
+  warehouseName: string;
+  createdAt: string;
+}
+
+export interface DashboardAuditItem {
+  id: string;
+  action: string;
+  entityType: string;
+  entityNumber?: string;
+  summary: string;
+  userEmail?: string;
+  createdAt: string;
+}
+
+export interface AdminDashboard {
+  pendingWarehouseCount: number;
+  openSalesOrderCount: number;
+  openPurchaseOrderCount: number;
+  activeProductionOrderCount: number;
+  openReceivableCount: number;
+  openPayableCount: number;
+  totalReceivables: number;
+  totalPayables: number;
+  totalStockValue: number;
+  weeklySalesTotal: number;
+  pendingWarehouse: DashboardInvoiceQueueItem[];
+  criticalStock: DashboardCriticalStockItem[];
+  recentAudit: DashboardAuditItem[];
+}
+
+export interface SalesDashboard {
+  confirmedOrderCount: number;
+  draftOrderCount: number;
+  shortageAlertCount: number;
+  openReceivableCount: number;
+  totalReceivables: number;
+  weeklySalesTotal: number;
+  confirmedOrders: DashboardOrderQueueItem[];
+  draftOrders: DashboardOrderQueueItem[];
+  shortages: DashboardShortageItem[];
+  openReceivables: DashboardInvoiceQueueItem[];
+  weeklySales: WeeklySales[];
+}
+
+export interface PurchasingDashboard {
+  openPurchaseOrderCount: number;
+  partialReceiptCount: number;
+  purchaseSuggestionCount: number;
+  pendingInboundCount: number;
+  openPayableCount: number;
+  totalPayables: number;
+  openPurchaseOrders: DashboardPurchaseOrderQueueItem[];
+  partialReceipts: DashboardPurchaseOrderQueueItem[];
+  purchaseSuggestions: DashboardSuggestionItem[];
+  pendingInbound: DashboardInvoiceQueueItem[];
+  openPayables: DashboardInvoiceQueueItem[];
+}
+
+export interface ProductionDashboard {
+  activeOrderCount: number;
+  draftOrderCount: number;
+  blockedOrderCount: number;
+  produceSuggestionCount: number;
+  completedThisWeekCount: number;
+  completedThisWeekQty: number;
+  shopFloor: DashboardProductionOrderQueueItem[];
+  draftOrders: DashboardProductionOrderQueueItem[];
+  componentShortages: DashboardProductionShortageItem[];
+  produceSuggestions: DashboardSuggestionItem[];
+}
+
+export interface AccountingDashboard {
+  totalReceivables: number;
+  openReceivableCount: number;
+  totalPayables: number;
+  openPayableCount: number;
+  unallocatedPaymentCount: number;
+  monthRevenue: number;
+  monthCost: number;
+  monthMargin: number;
+  monthMarginPercent: number;
+  oldestOpenInvoices: DashboardInvoiceQueueItem[];
+  unallocatedPayments: DashboardPaymentQueueItem[];
+  topBalances: DashboardBalanceItem[];
+}
+
+export interface WarehouseDashboard {
+  pendingApprovalCount: number;
+  purchasePendingCount: number;
+  salesPendingCount: number;
+  draftTransferCount: number;
+  criticalStockCount: number;
+  pendingApprovals: DashboardInvoiceQueueItem[];
+  draftTransfers: DashboardTransferQueueItem[];
+  criticalStock: DashboardCriticalStockItem[];
+  recentMovements: DashboardMovementItem[];
+}
+
+export interface RoleDashboard {
+  role: string;
+  admin?: AdminDashboard;
+  sales?: SalesDashboard;
+  purchasing?: PurchasingDashboard;
+  production?: ProductionDashboard;
+  accounting?: AccountingDashboard;
+  warehouse?: WarehouseDashboard;
 }
 
 export interface CreateProductDto {
@@ -162,10 +400,17 @@ export interface InventoryLot {
   createdAt: string;
 }
 
+export enum WarehouseKind {
+  Storage = 1,
+  Wip = 2,
+  Quarantine = 3
+}
+
 export interface Warehouse {
   id: string;
   code: string;
   name: string;
+  kind: WarehouseKind;
   isDefault: boolean;
   isActive: boolean;
 }
@@ -173,12 +418,14 @@ export interface Warehouse {
 export interface CreateWarehouseDto {
   code: string;
   name: string;
+  kind?: WarehouseKind;
   isDefault: boolean;
 }
 
 export interface UpdateWarehouseDto {
   code: string;
   name: string;
+  kind: WarehouseKind;
   isDefault: boolean;
   isActive: boolean;
 }
@@ -223,17 +470,25 @@ export interface CreateStockTransferDto {
 
 export interface CreateCustomerDto {
   name: string;
-  taxNumber?: string;
-  phone?: string;
-  email?: string;
+  taxNumber?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  defaultPaymentTermDays?: number | null;
+  creditLimit?: number | null;
   type: number;
 }
 
 export interface UpdateCustomerDto {
   name: string;
-  taxNumber?: string;
-  phone?: string;
-  email?: string;
+  taxNumber?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  defaultPaymentTermDays?: number | null;
+  creditLimit?: number | null;
   type: number;
 }
 
@@ -371,14 +626,28 @@ export enum InvoiceType {
 
 export enum DocumentKind {
   Invoice = 1,  // Fatura
-  Waybill = 2   // İrsaliye
+  Waybill = 2,  // İrsaliye
+  CreditNote = 3, // Alacak dekontu
+  DebitNote = 4   // Borç dekontu
 }
 
 export enum InvoiceStatus {
   Draft = 1,
   Issued = 2,
   Paid = 3,
-  PendingWarehouse = 4
+  PendingWarehouse = 4,
+  /** Kesinleşmiş belge silinmez; ters stok kaydıyla iptal edilir */
+  Cancelled = 5,
+  /** Depo malı kabul etmedi; stok işlenmedi, sipariş yeniden sevke açıldı */
+  Rejected = 6
+}
+
+/** Alış faturasında PO × mal kabul × tedarikçi faturası eşleşme sonucu */
+export enum ThreeWayMatchStatus {
+  NotApplicable = 1,
+  Matched = 2,
+  PriceVarianceAccepted = 3,
+  QuantityVarianceAccepted = 4
 }
 
 export interface InvoiceLine {
@@ -388,6 +657,7 @@ export interface InvoiceLine {
   productName: string;
   quantity: number;
   unitPrice: number;
+  orderedUnitPrice?: number | null;
   taxes: AppliedTax[];
   taxAmount: number;
   lineTotal: number;
@@ -403,6 +673,19 @@ export interface Invoice {
   documentKind: DocumentKind;
   status: InvoiceStatus;
   issueDate: string;
+  dueDate?: string | null;
+  matchStatus?: ThreeWayMatchStatus;
+  matchNote?: string | null;
+  matchOverrideReason?: string | null;
+  matchedAt?: string | null;
+  sourcePurchaseOrderId?: string | null;
+  sourcePurchaseOrderNumber?: string | null;
+  sourceSalesOrderId?: string | null;
+  sourceSalesOrderNumber?: string | null;
+  sourceInvoiceId?: string | null;
+  sourceInvoiceNumber?: string | null;
+  appliedToSourceAmount?: number;
+  affectsStock?: boolean;
   subTotal: number;
   taxTotal: number;
   grandTotal: number;
@@ -411,8 +694,78 @@ export interface Invoice {
   description?: string | null;
   sourceWaybillId?: string | null;
   sourceWaybillNumber?: string | null;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   createdAt: string;
   lines: InvoiceLine[];
+}
+
+export interface SupplierInvoiceLineDto {
+  invoiceLineId: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface CreateInvoiceFromWaybillDto {
+  externalInvoiceNumber?: string | null;
+  issueDate?: string | null;
+  lines?: SupplierInvoiceLineDto[];
+  matchOverrideReason?: string | null;
+}
+
+export interface ThreeWayMatchLine {
+  invoiceLineId: string;
+  productId: string;
+  productName: string;
+  orderedQuantity: number;
+  receivedQuantity: number;
+  invoicedQuantity: number;
+  orderedUnitPrice: number;
+  invoicedUnitPrice: number;
+  quantityVariance: number;
+  priceVariance: number;
+  priceVariancePercent: number;
+  isBlocking: boolean;
+  note?: string | null;
+}
+
+export interface ThreeWayMatchResult {
+  waybillId: string;
+  purchaseOrderId?: string | null;
+  purchaseOrderNumber?: string | null;
+  isMatched: boolean;
+  hasBlockingVariance: boolean;
+  requiresOverrideReason: boolean;
+  suggestedStatus: ThreeWayMatchStatus;
+  summary: string;
+  lines: ThreeWayMatchLine[];
+}
+
+export interface CreateAdjustmentDocumentDto {
+  customerId: string;
+  type: InvoiceType;
+  documentKind: DocumentKind;
+  sourceInvoiceId?: string | null;
+  affectsStock: boolean;
+  externalDocumentNumber?: string | null;
+  issueDate?: string | null;
+  description?: string | null;
+  lines: CreateTradeDocumentLineDto[];
+}
+
+export interface AdjustmentDocument {
+  invoiceId: string;
+  invoiceNumber: string;
+  documentKind: DocumentKind;
+  type: InvoiceType;
+  status: InvoiceStatus;
+  affectsStock: boolean;
+  sourceInvoiceId?: string | null;
+  sourceInvoiceNumber?: string | null;
+  appliedToSourceAmount: number;
+  subTotal: number;
+  taxTotal: number;
+  grandTotal: number;
 }
 
 export interface CreateTradeDocumentLineDto {
@@ -481,7 +834,12 @@ export enum SalesOrderStatus {
   Draft = 1,
   Confirmed = 2,
   Cancelled = 3,
-  Fulfilled = 4
+  /** Tüm miktar depo onayı ile fiilen çıktı */
+  Fulfilled = 4,
+  /** En az bir sevk irsaliyesi depo onayı bekliyor */
+  Shipping = 5,
+  /** Bir kısmı sevk edildi; kalan için yeni irsaliye açılabilir */
+  PartiallyFulfilled = 6
 }
 
 export enum SuggestedStockAction {
@@ -497,6 +855,10 @@ export interface SalesOrderLine {
   productName: string;
   sku: string;
   quantity: number;
+  shippedQuantity: number;
+  deliveredQuantity: number;
+  remainingQuantity: number;
+  pendingWarehouseQuantity: number;
   reservedQuantity?: number;
   unitPrice: number;
   lineTotal: number;
@@ -508,13 +870,29 @@ export interface SalesOrder {
   customerId: string;
   customerName: string;
   orderDate: string;
+  requestedDeliveryDate?: string | null;
+  paymentTermDays?: number | null;
   status: SalesOrderStatus;
   description?: string | null;
   warehouseId?: string | null;
   warehouseName?: string | null;
-  fulfilledInvoiceId?: string | null;
-  fulfilledInvoiceNumber?: string | null;
+  lastFulfilledInvoiceId?: string | null;
+  lastFulfilledInvoiceNumber?: string | null;
+  subTotal: number;
+  /** Belge oluşturulduğunda uygulanacak varsayılan vergilerin tutarı */
+  taxTotal: number;
+  grandTotal: number;
   lines: SalesOrderLine[];
+}
+
+export interface FulfillSalesOrderLineDto {
+  productId: string;
+  quantity: number;
+}
+
+export interface FulfillSalesOrderDto {
+  lines?: FulfillSalesOrderLineDto[] | null;
+  description?: string | null;
 }
 
 export interface UpsertSalesOrderLineDto {
@@ -526,6 +904,8 @@ export interface UpsertSalesOrderLineDto {
 export interface CreateSalesOrderDto {
   customerId: string;
   orderDate?: string | null;
+  requestedDeliveryDate?: string | null;
+  paymentTermDays?: number | null;
   description?: string | null;
   warehouseId?: string | null;
   lines: UpsertSalesOrderLineDto[];
@@ -534,6 +914,8 @@ export interface CreateSalesOrderDto {
 export interface UpdateSalesOrderDto {
   customerId: string;
   orderDate: string;
+  requestedDeliveryDate?: string | null;
+  paymentTermDays?: number | null;
   description?: string | null;
   warehouseId?: string | null;
   lines: UpsertSalesOrderLineDto[];
@@ -564,7 +946,9 @@ export enum PurchaseOrderStatus {
   Confirmed = 2,
   Cancelled = 3,
   PartiallyReceived = 4,
-  Received = 5
+  Received = 5,
+  /** Mal kabul irsaliyesi kesildi; stok girişi depo onayını bekliyor */
+  AwaitingWarehouse = 6
 }
 
 export interface PurchaseOrderLine {
@@ -573,7 +957,12 @@ export interface PurchaseOrderLine {
   productName: string;
   sku: string;
   quantity: number;
+  /** Mal kabul belgesine alınan toplam */
+  shippedQuantity: number;
+  /** Depo onayı verilmiş, stoğa giren miktar */
   receivedQuantity: number;
+  /** İrsaliyesi kesilmiş, depo onayı bekleyen miktar */
+  pendingWarehouseQuantity: number;
   remainingQuantity: number;
   unitPrice: number;
   lineTotal: number;
@@ -585,12 +974,18 @@ export interface PurchaseOrder {
   supplierId: string;
   supplierName: string;
   orderDate: string;
+  requestedDeliveryDate?: string | null;
+  paymentTermDays?: number | null;
   status: PurchaseOrderStatus;
   description?: string | null;
   warehouseId?: string | null;
   warehouseName?: string | null;
   lastReceivedInvoiceId?: string | null;
   lastReceivedInvoiceNumber?: string | null;
+  subTotal: number;
+  /** Belge oluşturulduğunda uygulanacak varsayılan vergilerin tutarı */
+  taxTotal: number;
+  grandTotal: number;
   lines: PurchaseOrderLine[];
 }
 
@@ -603,6 +998,8 @@ export interface UpsertPurchaseOrderLineDto {
 export interface CreatePurchaseOrderDto {
   supplierId: string;
   orderDate?: string | null;
+  requestedDeliveryDate?: string | null;
+  paymentTermDays?: number | null;
   description?: string | null;
   warehouseId?: string | null;
   lines: UpsertPurchaseOrderLineDto[];
@@ -611,6 +1008,8 @@ export interface CreatePurchaseOrderDto {
 export interface UpdatePurchaseOrderDto {
   supplierId: string;
   orderDate: string;
+  requestedDeliveryDate?: string | null;
+  paymentTermDays?: number | null;
   description?: string | null;
   warehouseId?: string | null;
   lines: UpsertPurchaseOrderLineDto[];
@@ -623,7 +1022,8 @@ export interface ReceivePurchaseOrderLineDto {
 
 export interface ReceivePurchaseOrderDto {
   lines?: ReceivePurchaseOrderLineDto[] | null;
-  externalDocumentNumber?: string | null;
+  /** Tedarikçi irsaliye numarası (zorunlu) */
+  externalDocumentNumber: string;
   description?: string | null;
 }
 
@@ -640,6 +1040,7 @@ export interface PlanningSuggestion {
   productType: ProductType;
   quantity: number;
   availableQty: number;
+  incomingQty: number;
   requiredQty: number;
   warehouseId?: string | null;
   warehouseName?: string | null;
@@ -713,6 +1114,192 @@ export enum PaymentMethod {
   PromissoryNote = 5
 }
 
+export interface CustomerAccountSide {
+  grossInvoiceAmount: number;
+  creditNoteAmount: number;
+  paymentAmount: number;
+  allocatedPaymentAmount: number;
+  advanceAmount: number;
+  ledgerBalance: number;
+  openInvoiceBalance: number;
+  overdueAmount: number;
+  openInvoiceCount: number;
+}
+
+export interface CustomerAccountDocument {
+  id: string;
+  documentNumber: string;
+  externalDocumentNumber?: string | null;
+  type: InvoiceType;
+  documentKind: DocumentKind;
+  status: InvoiceStatus;
+  issueDate: string;
+  dueDate?: string | null;
+  daysOverdue: number;
+  grandTotal: number;
+  paidAmount: number;
+  remainingAmount: number;
+  sourceWaybillId?: string | null;
+  sourceWaybillNumber?: string | null;
+  sourceSalesOrderId?: string | null;
+  sourceSalesOrderNumber?: string | null;
+  sourcePurchaseOrderId?: string | null;
+  sourcePurchaseOrderNumber?: string | null;
+  sourceInvoiceId?: string | null;
+  sourceInvoiceNumber?: string | null;
+}
+
+export interface CustomerAccountPayment {
+  id: string;
+  paymentNumber: string;
+  direction: PaymentDirection;
+  method: PaymentMethod;
+  accountName: string;
+  paymentDate: string;
+  amount: number;
+  allocatedAmount: number;
+  advanceAmount: number;
+  referenceNumber?: string | null;
+  description?: string | null;
+  isCancelled: boolean;
+}
+
+export interface CustomerAccountEntry {
+  date: string;
+  entryType: string;
+  documentNumber: string;
+  description?: string | null;
+  receivableChange: number;
+  payableChange: number;
+  netChange: number;
+  runningNetPosition: number;
+  invoiceId?: string | null;
+  paymentId?: string | null;
+}
+
+export interface CustomerOrderLineProgress {
+  productId: string;
+  productName: string;
+  sku: string;
+  orderedQuantity: number;
+  deliveredQuantity: number;
+  invoicedQuantity: number;
+  remainingDeliveryQuantity: number;
+  remainingInvoiceQuantity: number;
+  deliveryVarianceQuantity: number;
+  invoiceVarianceQuantity: number;
+  unitPrice: number;
+  orderedNetAmount: number;
+  invoicedAmount: number;
+}
+
+export interface CustomerOrderProgress {
+  id: string;
+  orderNumber: string;
+  type: InvoiceType;
+  orderDate: string;
+  status: number;
+  orderedNetAmount: number;
+  invoicedAmount: number;
+  orderedQuantity: number;
+  deliveredQuantity: number;
+  invoicedQuantity: number;
+  remainingDeliveryQuantity: number;
+  remainingInvoiceQuantity: number;
+  lines: CustomerOrderLineProgress[];
+  documents: CustomerAccountDocument[];
+}
+
+export interface CustomerAccountDetail {
+  customerId: string;
+  customerName: string;
+  customerType: CustomerType;
+  taxNumber?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city?: string | null;
+  defaultPaymentTermDays?: number | null;
+  creditLimit?: number | null;
+  asOf: string;
+  sales: CustomerAccountSide;
+  purchase: CustomerAccountSide;
+  netPosition: number;
+  documents: CustomerAccountDocument[];
+  payments: CustomerAccountPayment[];
+  entries: CustomerAccountEntry[];
+  orders: CustomerOrderProgress[];
+}
+
+export enum TreasuryAccountType {
+  Cash = 1,
+  Bank = 2
+}
+
+export interface TreasuryAccount {
+  id: string;
+  name: string;
+  type: TreasuryAccountType;
+  accountNumber?: string | null;
+  iban?: string | null;
+  isActive: boolean;
+  balance: number;
+}
+
+export interface CreateTreasuryAccountDto {
+  name: string;
+  type: TreasuryAccountType;
+  accountNumber?: string | null;
+  iban?: string | null;
+}
+
+export interface ReconciliationPreview {
+  accountId: string;
+  accountName: string;
+  periodStart: string;
+  periodEnd: string;
+  openingBalance: number;
+  systemClosingBalance: number;
+  periodNet: number;
+  movements: {
+    paymentId: string;
+    paymentNumber: string;
+    paymentDate: string;
+    direction: PaymentDirection;
+    customerName: string;
+    amount: number;
+    signedAmount: number;
+    referenceNumber?: string | null;
+    description?: string | null;
+  }[];
+}
+
+export interface AccountReconciliation {
+  id: string;
+  accountId: string;
+  accountName: string;
+  periodStart: string;
+  periodEnd: string;
+  statementDate: string;
+  openingBalance: number;
+  expectedClosingBalance: number;
+  systemClosingBalance: number;
+  difference: number;
+  isReconciled: boolean;
+  reconciledAt?: string | null;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface CreateReconciliationDto {
+  accountId: string;
+  periodStart: string;
+  periodEnd: string;
+  expectedClosingBalance: number;
+  notes?: string | null;
+  forceReconcile?: boolean;
+}
+
 export interface PaymentAllocation {
   id: string;
   invoiceId: string;
@@ -728,6 +1315,8 @@ export interface Payment {
   customerName: string;
   direction: PaymentDirection;
   method: PaymentMethod;
+  accountId: string;
+  accountName: string;
   amount: number;
   allocatedAmount: number;
   unallocatedAmount: number;
@@ -735,6 +1324,9 @@ export interface Payment {
   referenceNumber?: string | null;
   description?: string | null;
   createdAt: string;
+  isCancelled: boolean;
+  cancelledAt?: string | null;
+  cancellationReason?: string | null;
   allocations: PaymentAllocation[];
 }
 
@@ -747,6 +1339,7 @@ export interface CreatePaymentDto {
   customerId: string;
   direction: PaymentDirection;
   method: PaymentMethod;
+  accountId?: string | null;
   amount: number;
   paymentDate?: string | null;
   referenceNumber?: string | null;
@@ -771,8 +1364,49 @@ export interface CustomerBalance {
   customerType: number;
   totalInvoiced: number;
   totalPaid: number;
+  receivableBalance: number;
+  payableBalance: number;
   balance: number;
   openInvoiceCount: number;
+}
+
+export interface AgingInvoice {
+  invoiceId: string;
+  invoiceNumber: string;
+  externalInvoiceNumber?: string | null;
+  issueDate: string;
+  dueDate?: string | null;
+  daysOverdue: number;
+  grandTotal: number;
+  paidAmount: number;
+  remainingAmount: number;
+  bucketIndex: number;
+}
+
+export interface AgingCustomer {
+  customerId: string;
+  customerName: string;
+  total: number;
+  overdueTotal: number;
+  bucketAmounts: number[];
+  invoices: AgingInvoice[];
+}
+
+export interface AgingBucket {
+  label: string;
+  fromDay?: number | null;
+  toDay?: number | null;
+  amount: number;
+  invoiceCount: number;
+}
+
+export interface AgingReport {
+  direction: PaymentDirection;
+  asOf: string;
+  total: number;
+  overdueTotal: number;
+  buckets: AgingBucket[];
+  customers: AgingCustomer[];
 }
 
 export interface CustomerStatementLine {
@@ -817,6 +1451,9 @@ export interface ProductionOrderLine {
   componentProductName: string;
   quantityPerUnit: number;
   requiredQuantity: number;
+  reservedQuantity?: number;
+  issuedQuantity?: number;
+  backflushOperationId?: string | null;
   currentStock?: number | null;
 }
 
@@ -824,12 +1461,36 @@ export interface ProductionOrderOperation {
   id: string;
   operationId: string;
   operationName: string;
+  workCenterId?: string | null;
+  workCenterCode?: string | null;
+  workCenterName?: string | null;
   sequence: number;
   durationMinutes: number;
   completedQuantity: number;
+  scrappedQuantity: number;
+  reworkedQuantity: number;
   maxCompletableQuantity: number;
+  maxScrapableQuantity: number;
+  maxReworkableQuantity: number;
+  inWipQuantity: number;
   status: ProductionOrderOperationStatus;
+  startedAt?: string | null;
   completedAt?: string | null;
+}
+
+export interface ProductionOrderConfirmation {
+  id: string;
+  productionOrderOperationId: string;
+  operationName: string;
+  sequence: number;
+  quantity: number;
+  scrapQuantity: number;
+  scrapReason?: string | null;
+  reworkQuantity: number;
+  reworkReason?: string | null;
+  userId?: string | null;
+  isReversed: boolean;
+  createdAt: string;
 }
 
 export interface ProductionOrder {
@@ -838,11 +1499,20 @@ export interface ProductionOrder {
   productId: string;
   productName: string;
   productSku: string;
+  productTrackLots: boolean;
+  warehouseId: string;
+  warehouseName?: string | null;
   quantity: number;
+  producedQuantity: number;
+  scrappedQuantity: number;
+  reworkedQuantity: number;
   status: ProductionOrderStatus;
   salesOrderId?: string | null;
   salesOrderNumber?: string | null;
+  parentProductionOrderId?: string | null;
   description?: string | null;
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
   estimatedDurationMinutes: number;
   createdAt: string;
   completedAt?: string | null;
@@ -850,13 +1520,100 @@ export interface ProductionOrder {
   completedOperationCount: number;
   lines: ProductionOrderLine[];
   operations: ProductionOrderOperation[];
+  confirmations: ProductionOrderConfirmation[];
 }
 
 export interface CreateProductionOrderDto {
   productId: string;
   quantity: number;
+  warehouseId?: string | null;
   salesOrderId?: string | null;
   description?: string | null;
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
+}
+
+export interface CompleteProductionOperationDto {
+  quantity: number;
+  scrapQuantity: number;
+  scrapReason?: string | null;
+  reworkQuantity?: number;
+  reworkReason?: string | null;
+  finishedLotExpiryDate?: string | null;
+  finishedLotNumber?: string | null;
+}
+
+export interface ScrapProductionOperationDto {
+  scrapQuantity: number;
+  scrapReason: string;
+}
+
+export interface ReworkProductionOperationDto {
+  reworkQuantity: number;
+  reworkReason: string;
+}
+
+export interface SplitProductionOrderDto {
+  quantity: number;
+}
+
+export interface ShortCloseDto {
+  scrapReason?: string | null;
+}
+
+export interface ShopFloorQueueItem {
+  productionOrderId: string;
+  orderNumber: string;
+  productId: string;
+  productName: string;
+  productSku: string;
+  operationId: string;
+  productionOrderOperationId: string;
+  operationName: string;
+  workCenterId?: string | null;
+  workCenterCode?: string | null;
+  workCenterName?: string | null;
+  sequence: number;
+  durationMinutes: number;
+  orderQuantity: number;
+  completedQuantity: number;
+  maxCompletableQuantity: number;
+  maxScrapableQuantity: number;
+  maxReworkableQuantity: number;
+  inWipQuantity: number;
+  plannedStart?: string | null;
+  plannedEnd?: string | null;
+}
+
+export interface WorkCenterLoad {
+  workCenterId: string;
+  code: string;
+  name: string;
+  capacityPerHour?: number | null;
+  remainingMinutes: number;
+  loadRatio?: number | null;
+  openOperationCount: number;
+}
+
+export interface WorkCenter {
+  id: string;
+  code: string;
+  name: string;
+  isActive: boolean;
+  capacityPerHour?: number | null;
+}
+
+export interface CreateWorkCenterDto {
+  code: string;
+  name: string;
+  capacityPerHour?: number | null;
+}
+
+export interface UpdateWorkCenterDto {
+  code: string;
+  name: string;
+  isActive: boolean;
+  capacityPerHour?: number | null;
 }
 
 export interface TenantUser {

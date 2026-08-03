@@ -13,6 +13,13 @@ public class SalesOrder : BaseEntity, IMustHaveTenant
     public Customer? Customer { get; set; }
 
     public DateTime OrderDate { get; set; } = DateTime.UtcNow;
+
+    /// <summary>Müşterinin talep ettiği teslim tarihi.</summary>
+    public DateTime? RequestedDeliveryDate { get; set; }
+
+    /// <summary>Ödeme vadesi (gün); boşsa carinin varsayılanı kullanılır.</summary>
+    public int? PaymentTermDays { get; set; }
+
     public SalesOrderStatus Status { get; set; } = SalesOrderStatus.Draft;
     public string? Description { get; set; }
 
@@ -20,9 +27,9 @@ public class SalesOrder : BaseEntity, IMustHaveTenant
     public Guid? WarehouseId { get; set; }
     public Warehouse? Warehouse { get; set; }
 
-    /// <summary>Sevk/irsaliye belgesi (fulfill sonrası).</summary>
-    public Guid? FulfilledInvoiceId { get; set; }
-    public Invoice? FulfilledInvoice { get; set; }
+    /// <summary>Son üretilen sevk irsaliyesi; bir siparişte birden fazla irsaliye olabilir.</summary>
+    public Guid? LastFulfilledInvoiceId { get; set; }
+    public Invoice? LastFulfilledInvoice { get; set; }
 
     /// <summary>Optimistic concurrency token — eşzamanlı onay/sevk çift belge üretemez.</summary>
     public byte[] RowVersion { get; set; } = Array.Empty<byte>();

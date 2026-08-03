@@ -17,7 +17,7 @@ public class SalesOrderRepository : ISalesOrderRepository
         await _context.SalesOrders
             .Include(o => o.Customer)
             .Include(o => o.Warehouse)
-            .Include(o => o.FulfilledInvoice)
+            .Include(o => o.LastFulfilledInvoice)
             .Include(o => o.Lines)
                 .ThenInclude(l => l.Product)
             .OrderByDescending(o => o.OrderDate)
@@ -27,17 +27,18 @@ public class SalesOrderRepository : ISalesOrderRepository
         await _context.SalesOrders
             .Include(o => o.Customer)
             .Include(o => o.Warehouse)
-            .Include(o => o.FulfilledInvoice)
+            .Include(o => o.LastFulfilledInvoice)
             .Include(o => o.Lines)
                 .ThenInclude(l => l.Product)
             .FirstOrDefaultAsync(o => o.Id == id);
 
-    public async Task<SalesOrder?> GetByFulfilledInvoiceIdAsync(Guid invoiceId) =>
+    public async Task<IReadOnlyList<SalesOrder>> GetByCustomerAsync(Guid customerId) =>
         await _context.SalesOrders
             .Include(o => o.Lines)
                 .ThenInclude(l => l.Product)
-            .Include(o => o.Warehouse)
-            .FirstOrDefaultAsync(o => o.FulfilledInvoiceId == invoiceId);
+            .Where(o => o.CustomerId == customerId)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
 
     public async Task AddAsync(SalesOrder order) =>
         await _context.SalesOrders.AddAsync(order);

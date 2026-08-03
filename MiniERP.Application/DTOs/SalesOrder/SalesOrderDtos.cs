@@ -9,6 +9,10 @@ public class SalesOrderLineDto
     public string ProductName { get; set; } = string.Empty;
     public string Sku { get; set; } = string.Empty;
     public int Quantity { get; set; }
+    public int ShippedQuantity { get; set; }
+    public int DeliveredQuantity { get; set; }
+    public int RemainingQuantity { get; set; }
+    public int PendingWarehouseQuantity { get; set; }
     public int ReservedQuantity { get; set; }
     public decimal UnitPrice { get; set; }
     public decimal LineTotal { get; set; }
@@ -21,12 +25,24 @@ public class SalesOrderDto
     public Guid CustomerId { get; set; }
     public string CustomerName { get; set; } = string.Empty;
     public DateTime OrderDate { get; set; }
+    public DateTime? RequestedDeliveryDate { get; set; }
+    public int? PaymentTermDays { get; set; }
     public SalesOrderStatus Status { get; set; }
     public string? Description { get; set; }
     public Guid? WarehouseId { get; set; }
     public string? WarehouseName { get; set; }
-    public Guid? FulfilledInvoiceId { get; set; }
-    public string? FulfilledInvoiceNumber { get; set; }
+    public Guid? LastFulfilledInvoiceId { get; set; }
+    public string? LastFulfilledInvoiceNumber { get; set; }
+
+    /// <summary>Vergi hariç toplam.</summary>
+    public decimal SubTotal { get; set; }
+
+    /// <summary>Belge oluşturulduğunda uygulanacak varsayılan vergilerin tutarı.</summary>
+    public decimal TaxTotal { get; set; }
+
+    /// <summary>Vergi dahil beklenen toplam; sevk irsaliyesiyle birebir örtüşür.</summary>
+    public decimal GrandTotal { get; set; }
+
     public List<SalesOrderLineDto> Lines { get; set; } = new();
 }
 
@@ -41,6 +57,9 @@ public class CreateSalesOrderDto
 {
     public Guid CustomerId { get; set; }
     public DateTime? OrderDate { get; set; }
+    public DateTime? RequestedDeliveryDate { get; set; }
+    /// <summary>Boşsa carinin varsayılan vadesi kopyalanır.</summary>
+    public int? PaymentTermDays { get; set; }
     public string? Description { get; set; }
     /// <summary>Boşsa onayda varsayılan depo kullanılır.</summary>
     public Guid? WarehouseId { get; set; }
@@ -51,9 +70,25 @@ public class UpdateSalesOrderDto
 {
     public Guid CustomerId { get; set; }
     public DateTime OrderDate { get; set; }
+    public DateTime? RequestedDeliveryDate { get; set; }
+    public int? PaymentTermDays { get; set; }
     public string? Description { get; set; }
     public Guid? WarehouseId { get; set; }
     public List<UpsertSalesOrderLineDto> Lines { get; set; } = new();
+}
+
+public class FulfillSalesOrderLineDto
+{
+    public Guid ProductId { get; set; }
+    public int Quantity { get; set; }
+}
+
+public class FulfillSalesOrderDto
+{
+    /// <summary>Boşsa kalan tüm miktarlar sevk edilir.</summary>
+    public List<FulfillSalesOrderLineDto>? Lines { get; set; }
+
+    public string? Description { get; set; }
 }
 
 public enum SuggestedStockAction

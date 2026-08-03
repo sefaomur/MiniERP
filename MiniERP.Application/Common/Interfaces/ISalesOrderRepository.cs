@@ -6,7 +6,7 @@ public interface ISalesOrderRepository
 {
     Task<IReadOnlyList<SalesOrder>> GetAllAsync();
     Task<SalesOrder?> GetByIdAsync(Guid id);
-    Task<SalesOrder?> GetByFulfilledInvoiceIdAsync(Guid invoiceId);
+    Task<IReadOnlyList<SalesOrder>> GetByCustomerAsync(Guid customerId);
     Task AddAsync(SalesOrder order);
     void Remove(SalesOrder order);
     void RemoveLines(IEnumerable<SalesOrderLine> lines);
